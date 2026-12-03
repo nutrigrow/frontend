@@ -1,11 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import iconAlamat   from "../assets/images/images-location.png";
-import iconAnak     from "../assets/images/images-baby.png";
+import iconAnak     from "../assets/images/images-baby.webp";
 import iconPassword from "../assets/images/images-lock.png";
 import iconCamera   from "../assets/images/images-camera.png";
 import fotoProfile  from "../assets/images/images-avatar.png";
-import girlsymbol   from "../assets/images/images-girlsymbol.png";
-import boysymbol    from "../assets/images/images-malesymbol.png";
+import girlsymbol   from "../assets/images/images-girlsymbol.webp";
+import boysymbol    from "../assets/images/images-malesymbol.webp";
 import editsign     from "../assets/images/images-editsign.png";
 
 import { useAuth }         from "../context/AuthContext";
@@ -343,16 +343,18 @@ const emptyChild = (): Omit<ChildProfile, "id"> => ({
 });
 
 // ── Address Modal ──────────────────────────────────────────────────────────
-function AddressModal({ initial, onSave, onDelete, onClose, isNew, saving }: {
+function AddressModal({ initial, initialDefault = false, onSave, onDelete, onClose, isNew, saving, serverError }: {
   initial: Omit<Address, "id" | "isDefault">;
+  initialDefault?: boolean;
   onSave: (data: Omit<Address, "id" | "isDefault">, isDefault: boolean) => Promise<void>;
   onDelete?: () => void;
   onClose: () => void;
   isNew: boolean;
   saving: boolean;
+  serverError?: string;
 }) {
   const [form, setForm] = useState(initial);
-  const [isDefault, setIsDefault] = useState(false);
+  const [isDefault, setIsDefault] = useState(initialDefault);
   const [err, setErr] = useState("");
 
   const set = (k: keyof typeof form) =>
@@ -381,7 +383,9 @@ function AddressModal({ initial, onSave, onDelete, onClose, isNew, saving }: {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto">
         <h2 className="text-lg font-bold text-gray-900 mb-4">{isNew ? "Tambah Alamat" : "Edit Alamat"}</h2>
-        {err && <p className="text-xs text-red-500 mb-3 bg-red-50 rounded-lg px-3 py-2">{err}</p>}
+        {(err || serverError) && (
+          <p className="text-xs text-red-500 mb-3 bg-red-50 rounded-lg px-3 py-2">{err || serverError}</p>
+        )}
         <div className="grid grid-cols-2 gap-3">
           {fields.map(f => (
             <div key={f.key} className="col-span-2 sm:col-span-1">
@@ -1030,8 +1034,9 @@ export default function EditProfile() {
   const location = useLocation();
   const navigate = useNavigate();
   const [activeMenu, setActiveMenu] = useState<ActiveMenu>(() => {
-    if (location.state && (location.state as any).activeMenu) {
-      return (location.state as any).activeMenu;
+    const state = location.state as { activeMenu?: ActiveMenu } | null;
+    if (state?.activeMenu) {
+      return state.activeMenu;
     }
     return "data-diri";
   });
@@ -1040,6 +1045,7 @@ export default function EditProfile() {
   const [addresses, setAddresses]           = useState<Address[]>([]);
   const [addrLoading, setAddrLoading]       = useState(true);
   const [addrSaving, setAddrSaving]         = useState(false);
+  const [addrError, setAddrError]           = useState("");
   const [addressModal, setAddressModal]     = useState<{ open: boolean; editId: number | null }>({ open: false, editId: null });
 
   // Child state
@@ -1079,12 +1085,16 @@ export default function EditProfile() {
 
   // Sync personal data when user context updates
   useEffect(() => {
-    if (user) {
+    if (!user) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
       setPersonalData({
         nama: user.nama,
-        tinggiBadanIbu: user.tinggiBadanIbu || ""
+        tinggiBadanIbu: user.tinggiBadanIbu || "",
       });
-    }
+    });
+    return () => { cancelled = true; };
   }, [user]);
 
   // Auto-dismiss notifikasi penukaran hadiah
@@ -1096,58 +1106,99 @@ export default function EditProfile() {
 
   // Load addresses
   useEffect(() => {
-    setAddrLoading(true);
-    shopService.getAddresses()
-      .then(raw => setAddresses((raw as BackendAddress[]).map(mapAddr)))
-      .catch(() => setAddresses([]))
-      .finally(() => setAddrLoading(false));
+    let cancelled = false;
+    const loadAddresses = async () => {
+      try {
+        const raw = await shopService.getAddresses();
+        if (!cancelled) setAddresses((raw as BackendAddress[]).map(mapAddr));
+      } catch {
+        if (!cancelled) setAddresses([]);
+      } finally {
+        if (!cancelled) setAddrLoading(false);
+      }
+    };
+    void loadAddresses();
+    return () => { cancelled = true; };
   }, []);
 
   // Load children
   useEffect(() => {
-    setChildLoading(true);
-    childrenService.getAll()
-      .then(raw => setChildren(raw.map(c => ({
-        id: c.id,
-        namaDepan: c.namaDepan,
-        namaAkhir: c.namaAkhir ?? "",
-        tanggalLahir: c.tanggalLahir.split("T")[0],
-        jenisKelamin: c.jenisKelamin,
-      }))))
-      .catch(() => setChildren([]))
-      .finally(() => setChildLoading(false));
+    let cancelled = false;
+    const loadChildren = async () => {
+      try {
+        const raw = await childrenService.getAll();
+        if (!cancelled) {
+          setChildren(raw.map(c => ({
+            id: c.id,
+            namaDepan: c.namaDepan,
+            namaAkhir: c.namaAkhir ?? "",
+            tanggalLahir: c.tanggalLahir.split("T")[0],
+            jenisKelamin: c.jenisKelamin,
+          })));
+        }
+      } catch {
+        if (!cancelled) setChildren([]);
+      } finally {
+        if (!cancelled) setChildLoading(false);
+      }
+    };
+    void loadChildren();
+    return () => { cancelled = true; };
   }, []);
 
   // ── Address handlers ──
   const saveAddress = async (data: Omit<Address, "id" | "isDefault">, isDefault: boolean) => {
     setAddrSaving(true);
+    setAddrError("");
+    const payload = {
+      namaPenerima:  data.namaPenerima,
+      noTelepon:     data.noTelepon,
+      alamatLengkap: data.alamatLengkap,
+      kelurahan:     data.kelurahan,
+      kecamatan:     data.kecamatan,
+      kota:          data.kota,
+      kodePos:       data.kodePos,
+      isUtama:       isDefault,
+    };
     try {
-      const saved = await shopService.addAddress({
-        namaPenerima:  data.namaPenerima,
-        noTelepon:     data.noTelepon,
-        alamatLengkap: data.alamatLengkap,
-        kelurahan:     data.kelurahan,
-        kecamatan:     data.kecamatan,
-        kota:          data.kota,
-        kodePos:       data.kodePos,
-        isUtama:       isDefault,
-      }) as BackendAddress;
-      const mapped = mapAddr(saved);
-      setAddresses(prev => [
-        ...prev.map(a => isDefault ? { ...a, isDefault: false } : a),
-        mapped,
-      ]);
+      if (addressModal.editId !== null) {
+        const saved = await shopService.updateAddress(addressModal.editId, payload) as BackendAddress;
+        const mapped = mapAddr(saved);
+        setAddresses(prev => prev.map(a =>
+          a.id === addressModal.editId ? mapped : (isDefault ? { ...a, isDefault: false } : a)
+        ));
+      } else {
+        const saved = await shopService.addAddress(payload) as BackendAddress;
+        const mapped = mapAddr(saved);
+        setAddresses(prev => [
+          ...prev.map(a => isDefault ? { ...a, isDefault: false } : a),
+          mapped,
+        ]);
+      }
       setAddressModal({ open: false, editId: null });
-    } catch {
-      // keep modal open so user sees the error state
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setAddrError(msg || "Gagal menyimpan alamat. Periksa kembali isian Anda.");
     } finally {
       setAddrSaving(false);
     }
   };
 
-  const deleteAddress = (id: number) => {
-    setAddresses(prev => prev.filter(a => a.id !== id));
-    setAddressModal({ open: false, editId: null });
+  const deleteAddress = async (id: number) => {
+    if (!confirm("Hapus alamat pengiriman ini?")) return;
+    setAddrSaving(true);
+    setAddrError("");
+    try {
+      await shopService.deleteAddress(id);
+      const raw = await shopService.getAddresses();
+      setAddresses((raw as BackendAddress[]).map(mapAddr));
+      setAddressModal({ open: false, editId: null });
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setAddrError(msg || "Gagal menghapus alamat.");
+    } finally {
+      setAddrSaving(false);
+    }
   };
 
   // ── Child handlers ──
@@ -1204,7 +1255,7 @@ export default function EditProfile() {
   };
 
   // ── Reward handlers ──
-  const loadRewardData = async () => {
+  const loadRewardData = useCallback(async () => {
     setRewardLoading(true);
     setRewardError("");
     try {
@@ -1260,13 +1311,13 @@ export default function EditProfile() {
     } finally {
       setRewardLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     if (activeMenu === "hadiah") {
-      loadRewardData();
+      void Promise.resolve().then(() => loadRewardData());
     }
-  }, [activeMenu]);
+  }, [activeMenu, loadRewardData]);
 
   // Level pada kartu profil diambil dari backend sejak halaman dibuka,
   // tidak perlu menunggu tab Hadiah dibuka.
@@ -1371,8 +1422,9 @@ export default function EditProfile() {
       await refreshUser();
       setPdSuccess("Data diri berhasil diperbarui!");
       setIsEditingPD(false);
-    } catch (e: any) {
-      setPdError(e.response?.data?.message || "Gagal memperbarui data diri.");
+    } catch (e: unknown) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setPdError(msg || "Gagal memperbarui data diri.");
     } finally {
       setPdSaving(false);
     }
@@ -1752,12 +1804,15 @@ export default function EditProfile() {
       {/* Modals */}
       {addressModal.open && (
         <AddressModal
+          key={addressModal.editId ?? 'new-addr'}
           isNew={addressModal.editId === null}
           initial={editingAddress ?? emptyAddress()}
+          initialDefault={editingAddress?.isDefault ?? false}
           onSave={saveAddress}
           onDelete={editingAddress ? () => deleteAddress(editingAddress.id) : undefined}
-          onClose={() => setAddressModal({ open: false, editId: null })}
+          onClose={() => { setAddrError(""); setAddressModal({ open: false, editId: null }); }}
           saving={addrSaving}
+          serverError={addrError}
         />
       )}
       {redeemTarget && rewardSummary && (

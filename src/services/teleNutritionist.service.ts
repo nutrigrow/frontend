@@ -26,9 +26,17 @@ export interface Spesialis {
 
 export interface Consultation {
   id: number;
+  ahliGiziId?: number;
+  durasiMenit?: number;
+  linkMeeting?: string | null;
   jadwalSesi: string;
   metode: 'VIDEO_CALL' | 'CHAT';
   status: 'BOOKED' | 'CONFIRMED' | 'IN_PROGRESS' | 'DONE' | 'CANCELLED';
+  user?: {
+    nama?: string;
+    email?: string;
+    avatarUrl?: string;
+  };
   ahliGizi: {
     user: {
       nama: string;
@@ -43,6 +51,8 @@ export interface Consultation {
     statusBayar: string;
     snapToken?: string;
   };
+  midtransClientKey?: string | null;
+  midtransIsProduction?: boolean;
   followUp?: {
     id: number;
     nutritionStatusEvaluation: string;
@@ -99,7 +109,24 @@ export interface UserFollowUp {
   };
 }
 
-const mapSpecialist = (s: any): Spesialis => ({
+interface ApiSpecialistRaw {
+  id: number;
+  user?: { nama?: string; avatarUrl?: string };
+  gelar?: string;
+  spesialisasi?: string;
+  pengalamanTahun?: number;
+  biayaVideoCall?: number;
+  biayaChat?: number;
+  fotoUrl?: string;
+  pendidikan?: string[];
+  registrasiMedis?: string;
+  bio?: string;
+  bidangKeahlian?: string[];
+  jadwal?: JadwalSpesialis;
+  nextAvailable?: string;
+}
+
+const mapSpecialist = (s: ApiSpecialistRaw): Spesialis => ({
   id: s.id,
   nama: s.user?.nama || 'Spesialis',
   gelar: s.gelar || '',
@@ -162,7 +189,7 @@ export const teleNutritionistService = {
 
   /** Cancel */
   cancel: async (id: number, reason?: string) => {
-    const { data } = await apiClient.patch(`/api/consultations/${id}/cancel`, { reason });
+    const { data } = await apiClient.patch(`/api/consultations/${id}/cancel`, reason ? { reason } : {});
     return data.data;
   },
 

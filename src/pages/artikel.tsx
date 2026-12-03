@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Search, ChevronLeft, ChevronRight, Filter, X } from 'lucide-react'
 import { CardArtikel } from '../components/card-artikel'
 import { articleService, type ArticleCard } from '../services/article.service'
@@ -326,6 +327,7 @@ const MobileCategorySheet = ({
 
 // ─── Artikel Page ─────────────────────────────────────────────────────────────
 export default function Artikel() {
+  const navigate = useNavigate()
   const bp = useBreakpoint()
   const isMobile = bp === 'mobile'
   const isTablet = bp === 'tablet'
@@ -333,6 +335,7 @@ export default function Artikel() {
 
   const [selectedCategory, setSelectedCategory] = useState('Semua')
   const [searchQuery, setSearchQuery] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
 
@@ -342,32 +345,48 @@ export default function Artikel() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  useEffect(() => {
+    let cancelled = false
     const fetchArticles = async () => {
-      setLoading(true)
       try {
         const result = await articleService.getArticles({
           kategori: selectedCategory,
-          search: searchQuery,
+          search: debouncedSearch,
           page: currentPage,
           limit: ITEMS_PER_PAGE,
         })
+        if (cancelled) return
         setArticles(result.articles)
         setTotalCount(result.total)
         setTotalPages(result.totalPages)
       } catch (err) {
         console.error('Failed to fetch articles:', err)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
-    fetchArticles()
-  }, [selectedCategory, searchQuery, currentPage])
+    void fetchArticles()
+    return () => {
+      cancelled = true
+    }
+  }, [selectedCategory, debouncedSearch, currentPage])
 
-  // Reset to page 1 when filter/search changes
-  useEffect(() => { setCurrentPage(1) }, [searchQuery, selectedCategory])
+  const handleCategoryChange = (cat: string) => {
+    setSelectedCategory(cat)
+    setCurrentPage(1)
+  }
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value)
+    setCurrentPage(1)
+  }
 
   const handleArticleClick = (id: number) => {
-    window.location.href = `/baca-artikel/${id}`
+    navigate(`/baca-artikel/${id}`)
   }
 
   const handlePageChange = (page: number) => {
@@ -432,7 +451,7 @@ export default function Artikel() {
                     {selectedCategory}
                   </span>
                   <button
-                    onClick={() => setSelectedCategory('Semua')}
+                    onClick={() => handleCategoryChange('Semua')}
                     style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
                   >
                     <X size={13} color="#628141" strokeWidth={2.5} />
@@ -452,7 +471,7 @@ export default function Artikel() {
                 type="text"
                 placeholder="Cari artikel..."
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => handleSearchChange(e.target.value)}
                 style={{
                   width: '100%',
                   padding: '10px 14px 10px 38px',
@@ -496,7 +515,7 @@ export default function Artikel() {
                 return (
                   <button
                     key={cat}
-                    onClick={() => setSelectedCategory(cat)}
+                    onClick={() => handleCategoryChange(cat)}
                     style={{
                       padding: '9px 20px',
                       borderRadius: 9999,
@@ -547,7 +566,7 @@ export default function Artikel() {
                 type="text"
                 placeholder="Cari artikel..."
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => handleSearchChange(e.target.value)}
                 style={{
                   width: '100%',
                   padding: '10px 14px 10px 38px',

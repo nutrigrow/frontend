@@ -1,6 +1,9 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL;
+const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+if (!API_URL && import.meta.env.DEV) {
+  console.warn('VITE_API_URL belum disetel pada environment.');
+}
 
 // ─── Axios instance ────────────────────────────────────────────────────────────
 export const apiClient = axios.create({
@@ -30,31 +33,58 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+const AUTH_NO_REFRESH_PATHS = [
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/verify-email',
+  '/api/auth/change-password',
+  '/api/auth/logout',
+];
+
+const PUBLIC_AUTH_ROUTES = ['/sign-in', '/sign-up', '/reset-password', '/verify-email', '/auth/error'];
+
 // ─── Response interceptor: auto-refresh jika access token expired (401) ────────
 let isRefreshing = false;
-let queue: Array<(token: string) => void> = [];
+let queue: Array<{ resolve: (token: string) => void; reject: (err: unknown) => void }> = [];
+
+const flushQueue = (err: unknown, token: string | null = null) => {
+  queue.forEach(({ resolve, reject }) => {
+    if (token) resolve(token);
+    else reject(err);
+  });
+  queue = [];
+};
 
 apiClient.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
+    const reqUrl = String(original?.url || '');
+    const isAuthEndpoint = AUTH_NO_REFRESH_PATHS.some((path) => reqUrl.includes(path));
 
-    if (error.response?.status === 401 && !original._retry) {
+    if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint) {
       original._retry = true;
 
       const refreshToken = tokenStorage.getRefresh();
       if (!refreshToken) {
         tokenStorage.clear();
-        window.location.href = '/sign-in';
+        if (!PUBLIC_AUTH_ROUTES.includes(window.location.pathname)) {
+          window.location.href = '/sign-in';
+        }
         return Promise.reject(error);
       }
 
       if (isRefreshing) {
-        // Tunggu sampai token baru tersedia
-        return new Promise((resolve) => {
-          queue.push((newToken) => {
-            original.headers.Authorization = `Bearer ${newToken}`;
-            resolve(apiClient(original));
+        return new Promise((resolve, reject) => {
+          queue.push({
+            resolve: (newToken) => {
+              original.headers.Authorization = `Bearer ${newToken}`;
+              resolve(apiClient(original));
+            },
+            reject,
           });
         });
       }
@@ -66,16 +96,17 @@ apiClient.interceptors.response.use(
         const { accessToken, refreshToken: newRefresh } = data.data.tokens;
         tokenStorage.setTokens(accessToken, newRefresh);
 
-        // Retry semua request yang tertunda
-        queue.forEach((cb) => cb(accessToken));
-        queue = [];
+        flushQueue(null, accessToken);
 
         original.headers.Authorization = `Bearer ${accessToken}`;
         return apiClient(original);
-      } catch {
+      } catch (refreshError) {
+        flushQueue(refreshError, null);
         tokenStorage.clear();
-        window.location.href = '/sign-in';
-        return Promise.reject(error);
+        if (!PUBLIC_AUTH_ROUTES.includes(window.location.pathname)) {
+          window.location.href = '/sign-in';
+        }
+        return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
       }

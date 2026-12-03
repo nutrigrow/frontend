@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import { 
   Search, Download, Plus, Edit2, Trash2, 
@@ -327,6 +327,77 @@ function DeleteModal({ name, onConfirm, onClose }: { name: string; onConfirm: ()
   );
 }
 
+const NutritionistFilterModal = ({
+  filterExpMin,
+  filterExpMax,
+  onApply,
+  onReset,
+  onClose,
+}: {
+  filterExpMin: string;
+  filterExpMax: string;
+  onApply: (min: string, max: string) => void;
+  onReset: () => void;
+  onClose: () => void;
+}) => {
+  const [localExpMin, setLocalExpMin] = useState(filterExpMin);
+  const [localExpMax, setLocalExpMax] = useState(filterExpMax);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+          <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Pengalaman (tahun)</label>
+            <div className="grid grid-cols-2 gap-3">
+              <input type="text" value={localExpMin} onChange={(e) => setLocalExpMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+              <input type="text" value={localExpMax} onChange={(e) => setLocalExpMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-3 p-5 pt-0">
+          <button onClick={onReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
+          <button onClick={() => onApply(localExpMin, localExpMax)} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface NutritionistFormPayload {
+  name: string;
+  email?: string;
+  specialization: string;
+  strNumber?: string;
+  experienceYears: number;
+  phone?: string;
+  status: NutritionistStatus;
+  gelar?: string;
+  pendidikan?: string;
+  jadwal?: string;
+  biayaVideoCall?: string | number;
+  biayaChat?: string | number;
+}
+
+const formatArrayOrString = (val: unknown): string => {
+  if (typeof val === "string") return val;
+  if (Array.isArray(val)) return val.map(String).join(", ");
+  if (val && typeof val === "object") {
+    const obj = val as { hari?: string[]; waktu?: string[] };
+    if (Array.isArray(obj.hari) || Array.isArray(obj.waktu)) {
+      const hari = (obj.hari ?? []).join(", ");
+      const waktu = (obj.waktu ?? []).join(", ");
+      return [hari, waktu].filter(Boolean).join(" | ");
+    }
+    return JSON.stringify(val);
+  }
+  return "";
+};
+
 export default function NutritionistManagement() {
   const [nutritionists, setNutritionists] = useState<NutritionistData[]>([]);
   const [search, setSearch] = useState("");
@@ -362,17 +433,16 @@ export default function NutritionistManagement() {
       email: n.email || undefined,
       phone: n.noTelepon || undefined,
       gelar: n.gelar || "",
-      pendidikan: typeof n.pendidikan === "string" ? n.pendidikan : (Array.isArray(n.pendidikan) ? (n.pendidikan as any[]).join(", ") : JSON.stringify(n.pendidikan || "").replace(/^"|"$/g, "")),
-      jadwal: typeof n.jadwal === "string" ? n.jadwal : (Array.isArray(n.jadwal) ? (n.jadwal as any[]).join(", ") : JSON.stringify(n.jadwal || "").replace(/^"|"$/g, "")),
+      pendidikan: formatArrayOrString(n.pendidikan),
+      jadwal: formatArrayOrString(n.jadwal),
       biayaVideoCall: n.biayaVideoCall || 0,
       biayaChat: n.biayaChat || 0,
     };
   };
 
-  const fetchNutritionists = async () => {
-    setLoading(true);
+  const fetchNutritionists = useCallback(async () => {
     try {
-      const params: any = {
+      const params: Record<string, string | number | undefined> = {
         page: currentPage,
         limit: ITEMS_PER_PAGE,
         search: search.trim() || undefined,
@@ -392,8 +462,7 @@ export default function NutritionistManagement() {
       const res = await adminService.getNutritionists(params);
 
       let mapped = res.nutritionists.map(mapBackendNutritionist);
-      
-      // Perform local client-side sorting to respect user order choice exactly
+
       mapped = [...mapped].sort((a, b) => {
         switch (sortBy) {
           case "nama-az": return a.name.localeCompare(b.name, "id");
@@ -406,7 +475,7 @@ export default function NutritionistManagement() {
       setNutritionists(mapped);
       setTotalPages(res.pagination.totalPages);
       setTotalCount(res.pagination.total);
-      
+
       setStats({
         total: res.stats.total,
         available: res.stats.available,
@@ -419,13 +488,13 @@ export default function NutritionistManagement() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, search, specFilter, statusFilter, filterExpMin, filterExpMax, sortBy]);
 
   useEffect(() => {
-    fetchNutritionists();
-  }, [search, specFilter, statusFilter, sortBy, currentPage, filterExpMin, filterExpMax]);
+    void Promise.resolve().then(() => fetchNutritionists());
+  }, [fetchNutritionists]);
 
-  async function handleSave(data: any) {
+  async function handleSave(data: NutritionistFormPayload) {
     try {
       if (modal.mode === "edit" && modal.data) {
         const body = {
@@ -438,8 +507,8 @@ export default function NutritionistManagement() {
           gelar: data.gelar,
           pendidikan: data.pendidikan,
           jadwal: data.jadwal,
-          biayaVideoCall: parseInt(data.biayaVideoCall) || 0,
-          biayaChat: parseInt(data.biayaChat) || 0,
+          biayaVideoCall: parseInt(String(data.biayaVideoCall ?? "0"), 10) || 0,
+          biayaChat: parseInt(String(data.biayaChat ?? "0"), 10) || 0,
         };
         await adminService.updateNutritionist(modal.data.rawId, body);
         toast.success("Data ahli gizi berhasil diperbarui");
@@ -447,7 +516,6 @@ export default function NutritionistManagement() {
         const body = {
           nama: data.name,
           email: data.email,
-          password: "nutrigrow123", // secure default initial password for nutritionist user login
           spesialisasi: data.specialization,
           strNumber: data.strNumber,
           pengalamanTahun: data.experienceYears,
@@ -457,15 +525,16 @@ export default function NutritionistManagement() {
           gelar: data.gelar,
           pendidikan: data.pendidikan,
           jadwal: data.jadwal,
-          biayaVideoCall: parseInt(data.biayaVideoCall) || 0,
-          biayaChat: parseInt(data.biayaChat) || 0,
+          biayaVideoCall: parseInt(String(data.biayaVideoCall ?? "0"), 10) || 0,
+          biayaChat: parseInt(String(data.biayaChat ?? "0"), 10) || 0,
         };
         await adminService.createNutritionist(body);
         toast.success("Ahli gizi baru berhasil didaftarkan");
       }
-      fetchNutritionists();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menyimpan data ahli gizi");
+      await fetchNutritionists();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal menyimpan data ahli gizi");
     } finally {
       setModal({ open: false, mode: "add" });
     }
@@ -476,14 +545,14 @@ export default function NutritionistManagement() {
     try {
       await adminService.deleteNutritionist(deleteTarget.rawId);
       toast.success("Ahli gizi berhasil dihapus");
-      fetchNutritionists();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menghapus ahli gizi");
+      await fetchNutritionists();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal menghapus ahli gizi");
     } finally {
       setDeleteTarget(null);
     }
   }
-
 
   function handleExport() {
     exportCSV(nutritionists);
@@ -493,55 +562,6 @@ export default function NutritionistManagement() {
   function goPage(p: number) {
     setCurrentPage(Math.max(1, Math.min(p, totalPages || 1)));
   }
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, specFilter, statusFilter, sortBy, filterExpMin, filterExpMax]);
-
-  const FilterModal = () => {
-    const [localExpMin, setLocalExpMin] = useState(filterExpMin);
-    const [localExpMax, setLocalExpMax] = useState(filterExpMax);
-
-    const handleApply = () => {
-      setFilterExpMin(localExpMin);
-      setFilterExpMax(localExpMax);
-      setShowFilterModal(false);
-      toast.success("Filter diterapkan");
-    };
-
-    const handleReset = () => {
-      setLocalExpMin("");
-      setLocalExpMax("");
-      setFilterExpMin("");
-      setFilterExpMax("");
-      setShowFilterModal(false);
-      toast.success("Filter direset");
-    };
-
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setShowFilterModal(false)}>
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between p-5 border-b border-gray-100">
-            <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
-            <button onClick={() => setShowFilterModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
-          </div>
-          <div className="p-5 space-y-4">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Pengalaman (tahun)</label>
-              <div className="grid grid-cols-2 gap-3">
-                <input type="text" value={localExpMin} onChange={(e) => setLocalExpMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-                <input type="text" value={localExpMax} onChange={(e) => setLocalExpMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-              </div>
-            </div>
-          </div>
-          <div className="flex gap-3 p-5 pt-0">
-            <button onClick={handleReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
-            <button onClick={handleApply} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <AdminLayout>
@@ -572,7 +592,7 @@ export default function NutritionistManagement() {
               <input 
                 type="text" 
                 value={search} 
-                onChange={(e) => setSearch(e.target.value)} 
+                onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }} 
                 placeholder="Cari nama, NID, email..." 
                 className="w-full bg-gray-50 border border-gray-200 rounded-lg py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59]" 
               />
@@ -580,7 +600,7 @@ export default function NutritionistManagement() {
 
             <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={specFilter} onChange={(e) => setSpecFilter(e.target.value)} className={selectCls}>
+                <select value={specFilter} onChange={(e) => { setSpecFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Spesialisasi</option>
                   <option>Gizi Anak</option>
                   <option>Diet</option>
@@ -591,7 +611,7 @@ export default function NutritionistManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
+                <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Status</option>
                   <option>Tersedia</option>
                   <option>Tidak Tersedia</option>
@@ -599,7 +619,7 @@ export default function NutritionistManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className={selectCls}>
+                <select value={sortBy} onChange={(e) => { setSortBy(e.target.value as SortOption); setCurrentPage(1); }} className={selectCls}>
                   <option value="nama-az">Nama A-Z</option>
                   <option value="pengalaman-terbanyak">Pengalaman Terbanyak</option>
                   <option value="pengalaman-tersedikit">Pengalaman Tersedikit</option>
@@ -729,7 +749,27 @@ export default function NutritionistManagement() {
 
       {modal.open && <NutriModal mode={modal.mode} initialData={modal.data} onSave={handleSave} onClose={() => setModal({ open: false, mode: "add" })} />}
       {deleteTarget && <DeleteModal name={deleteTarget.name} onConfirm={handleDelete} onClose={() => setDeleteTarget(null)} />}
-      {showFilterModal && <FilterModal />}
+      {showFilterModal && (
+        <NutritionistFilterModal
+          filterExpMin={filterExpMin}
+          filterExpMax={filterExpMax}
+          onApply={(min, max) => {
+            setFilterExpMin(min);
+            setFilterExpMax(max);
+            setCurrentPage(1);
+            setShowFilterModal(false);
+            toast.success("Filter diterapkan");
+          }}
+          onReset={() => {
+            setFilterExpMin("");
+            setFilterExpMax("");
+            setCurrentPage(1);
+            setShowFilterModal(false);
+            toast.success("Filter direset");
+          }}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
     </AdminLayout>
   );
 }

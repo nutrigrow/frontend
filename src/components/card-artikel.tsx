@@ -1,5 +1,7 @@
 import { motion } from 'motion/react'
 import { Clock } from 'lucide-react'
+import { buildImageUrl } from '../services/shop.service'
+import ArticleFallbackImg from '../assets/images/img-article-1.webp'
 
 export interface ArticleCardProps {
   id: number
@@ -20,8 +22,8 @@ export const CardArtikel = ({
   readTime,
   onClick,
 }: ArticleCardProps) => {
-  const fallbackImage = 'https://via.placeholder.com/300x220?text=No+Image'
-  const imgSrc = image && image.trim() !== '' ? image : fallbackImage
+  const fallbackImage = ArticleFallbackImg
+  const imgSrc = image && image.trim() !== '' ? buildImageUrl(image) : fallbackImage
 
   const handleClick = () => {
     if (onClick) {
@@ -74,7 +76,8 @@ export const CardArtikel = ({
             display: 'block',
           }}
           onError={e => {
-            ;(e.currentTarget as HTMLImageElement).src = fallbackImage
+            e.currentTarget.onerror = null
+            e.currentTarget.src = fallbackImage
           }}
         />
 

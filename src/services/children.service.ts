@@ -101,6 +101,7 @@ export const transformPercentileToMeasurements = (items: ApiPercentileItem[]) =>
   (items || []).map((item) => ({
     id:               item.id,
     date:             formatDateDisplay(item.tanggalCatat),
+    rawDate:          item.tanggalCatat,
     age:              formatAgeMonths(item.usiaHari || 0),
     height:           `${(Number(item.tinggiBadan) || 0).toFixed(1)} cm`,
     weight:           `${(Number(item.beratBadan) || 0).toFixed(1)} kg`,

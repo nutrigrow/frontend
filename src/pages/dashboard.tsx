@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 
-import img1 from "../assets/images/img-article-1.png";
+import img1 from "../assets/images/img-article-1.webp";
 
 import iconHydration from "../assets/icons/icon-hydration.png";
 import iconSleep from "../assets/icons/icon-sleep.png";
 import iconSupplement from "../assets/icons/icon-supplement.png";
 
-import shopImg1 from "../assets/images/images-shop-1.png";
-import shopImg2 from "../assets/images/images-shop-2.png";
-import shopImg3 from "../assets/images/images-shop-3.png";
-import shopImg4 from "../assets/images/images-shop-4.png";
+import shopImg1 from "../assets/images/images-shop-1.webp";
+import shopImg2 from "../assets/images/images-shop-2.webp";
+import shopImg3 from "../assets/images/images-shop-3.webp";
+import shopImg4 from "../assets/images/images-shop-4.webp";
 
-import doctor1 from "../assets/images/images-doctor-1.png";
-import doctor2 from "../assets/images/images-doctor-2.png";
-import doctor3 from "../assets/images/images-doctor-3.png";
+import doctor1 from "../assets/images/images-doctor-1.webp";
+import doctor2 from "../assets/images/images-doctor-2.webp";
+import doctor3 from "../assets/images/images-doctor-3.webp";
 
 import iconTeleNutri from "../assets/icons/icon-tele-nutritionist.png";
 import iconNutriShop from "../assets/icons/icon-nutrishop.png";
@@ -56,8 +56,14 @@ interface ShopItem {
 // ── Static data ────────────────────────────────────────────────────────────
 const defaultHealthItems: HealthItem[] = [
   { icon: iconHydration, label: "Hidrasi", value: "0%", percent: 0, color: "#f97316" },
-  { icon: iconSleep, label: "Kualitas Tidur", value: "0 hrs", percent: 0, color: "#3b82f6" },
-  { icon: iconSupplement, label: "Asupan Suplemen", value: "Memuat", percent: 0, color: "#22c55e" },
+  { icon: iconSleep, label: "Kualitas Tidur", value: "0 jam", percent: 0, color: "#3b82f6" },
+  { icon: iconSupplement, label: "Asupan Suplemen", value: "Memuat...", percent: 0, color: "#22c55e" },
+];
+
+const emptyTodayHealthItems: HealthItem[] = [
+  { icon: iconHydration, label: "Hidrasi", value: "0%", percent: 0, color: "#f97316" },
+  { icon: iconSleep, label: "Kualitas Tidur", value: "0 jam", percent: 0, color: "#3b82f6" },
+  { icon: iconSupplement, label: "Asupan Suplemen", value: "Belum dicatat", percent: 0, color: "#22c55e" },
 ];
 
 const getTagColor = (category: string) => {
@@ -246,7 +252,11 @@ export default function Dashboard() {
 
     healthLogService.getTodayLog()
       .then((log) => {
-        if (cancelled || !log) return;
+        if (cancelled) return;
+        if (!log) {
+          setHealthItems(emptyTodayHealthItems);
+          return;
+        }
 
         const hydrationPct = Math.max(0, Math.min(100, Math.round((log.water_glasses / 8) * 100)));
         const sleepPct = Math.max(0, Math.min(100, Math.round((log.sleep_hours / 8) * 100)));
@@ -276,7 +286,9 @@ export default function Dashboard() {
           },
         ]);
       })
-      .catch(() => { });
+      .catch(() => {
+        if (!cancelled) setHealthItems(emptyTodayHealthItems);
+      });
 
     shopService.getProducts()
       .then((products) => {
@@ -584,8 +596,8 @@ export default function Dashboard() {
 
             {/* Grid produk — label overlay di dalam gambar */}
             <div className="grid grid-cols-4 gap-3">
-              {shopItems.map(item => (
-                <div key={item.label} className="relative rounded-xl overflow-hidden cursor-pointer group h-24">
+              {shopItems.map((item, idx) => (
+                <div key={`${idx}-${item.label}`} className="relative rounded-xl overflow-hidden cursor-pointer group h-24">
                   <img
                     src={item.image}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

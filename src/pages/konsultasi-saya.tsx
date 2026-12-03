@@ -1,4 +1,4 @@
-import { useEffect, useState, type ElementType } from 'react'
+import { useCallback, useEffect, useState, type ElementType } from 'react'
 import { useNavigate } from 'react-router'
 import { motion, AnimatePresence } from 'motion/react'
 import {
@@ -30,6 +30,7 @@ interface Konsultasi {
   rawId?: number
   status: StatusType
   spesialis: { nama: string; spesialisasi: string; foto: string }
+  pasien?: { nama: string; email?: string; foto?: string }
   tanggal: string
   waktu: string
   metode: 'Video Call' | 'Text Chat'
@@ -38,6 +39,8 @@ interface Konsultasi {
   rawJadwalSesi: string
   durasiMenit: number
   linkMeeting?: string | null
+  midtransClientKey?: string | null
+  midtransIsProduction?: boolean
   followUp?: {
     id: number;
     nutritionStatusEvaluation: string;
@@ -127,7 +130,35 @@ const mapBackendStatus = (status: string, jadwalSesi: string): StatusType => {
   }
 };
 
-const mapConsultation = (c: any): Konsultasi => ({
+interface ApiConsultationRow {
+  id: number
+  ahliGiziId: number
+  status: string
+  jadwalSesi: string
+  metode: string
+  durasiMenit?: number
+  linkMeeting?: string | null
+  midtransClientKey?: string | null
+  midtransIsProduction?: boolean
+  user?: {
+    nama?: string
+    email?: string
+    avatarUrl?: string
+  }
+  ahliGizi: {
+    user: { nama: string; avatarUrl: string }
+    spesialisasi: string
+    fotoUrl?: string
+  }
+  transaksi?: {
+    id: number
+    statusBayar: string
+    snapToken?: string
+  }
+  followUp?: Konsultasi['followUp']
+}
+
+const mapConsultation = (c: ApiConsultationRow): Konsultasi => ({
   id: `LM-${c.id}`,
   rawId: c.id,
   status: mapBackendStatus(c.status, c.jadwalSesi),
@@ -136,6 +167,13 @@ const mapConsultation = (c: any): Konsultasi => ({
     spesialisasi: c.ahliGizi.spesialisasi,
     foto: c.ahliGizi.fotoUrl || c.ahliGizi.user.avatarUrl,
   },
+  pasien: c.user
+    ? {
+        nama: c.user.nama || 'Pasien NutriGrow',
+        email: c.user.email,
+        foto: c.user.avatarUrl,
+      }
+    : undefined,
   tanggal: new Date(c.jadwalSesi).toLocaleDateString('id-ID', {
     day: 'numeric',
     month: 'long',
@@ -151,10 +189,12 @@ const mapConsultation = (c: any): Konsultasi => ({
   rawJadwalSesi: c.jadwalSesi,
   durasiMenit: c.durasiMenit || 30,
   linkMeeting: c.linkMeeting,
+  midtransClientKey: c.midtransClientKey,
+  midtransIsProduction: c.midtransIsProduction,
   transaksi: c.transaksi ? {
     id: c.transaksi.id,
     statusBayar: c.transaksi.statusBayar,
-    snapToken: c.transaksi.snapToken,
+    snapToken: c.transaksi.snapToken ?? null,
   } : undefined,
   followUp: c.followUp,
 });
@@ -283,7 +323,6 @@ const RescheduleModal = ({
     return `${y}-${m}-${day}`
   }
 
-  const formatDateDisplay = (d: Date) => `${d.getDate()} ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`
   const canConfirm = pickedDate !== null && pickedTime !== null
 
   // Fetch specialist schedule on mount
@@ -449,7 +488,7 @@ const RescheduleModal = ({
           </button>
           <button
             disabled={!canConfirm}
-            onClick={() => canConfirm && onConfirm(formatDateDisplay(pickedDate!), pickedTime!)}
+            onClick={() => canConfirm && onConfirm(formatDate(pickedDate!), pickedTime!)}
             style={{
               flex: 1, padding: '12px',
               background: canConfirm ? `linear-gradient(135deg, ${NG.primary} 0%, ${NG.dark} 100%)` : '#E7E5E4',
@@ -476,7 +515,7 @@ const CancelModal = ({
 }: {
   konsultasi: Konsultasi
   onClose: () => void
-  onConfirm: () => void
+  onConfirm: (reason: string) => void
 }) => {
   const [reason, setReason] = useState('')
   const REASONS = [
@@ -575,7 +614,7 @@ const CancelModal = ({
           </button>
           <button
             disabled={!reason}
-            onClick={() => reason && onConfirm()}
+            onClick={() => reason && onConfirm(reason)}
             style={{
               flex: 1, padding: '12px',
               background: reason ? '#EF4444' : '#E7E5E4',
@@ -603,26 +642,28 @@ const UserSummaryModal = ({
   open: boolean
   onClose: () => void
 }) => {
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<ConsultationUserSummary | null>(null)
 
   useEffect(() => {
     if (!open || !consultationId) return
     let cancelled = false
-    setLoading(true)
-    setError(null)
 
-    teleNutritionistService.getUserSummary(consultationId)
-      .then(res => {
+    const loadSummary = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const res = await teleNutritionistService.getUserSummary(consultationId)
         if (!cancelled) setSummary(res)
-      })
-      .catch(err => {
-        if (!cancelled) setError(err.response?.data?.message || 'Gagal memuat ringkasan kondisi pasien.')
-      })
-      .finally(() => {
+      } catch (err: unknown) {
+        const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+        if (!cancelled) setError(msg || 'Gagal memuat ringkasan kondisi pasien.')
+      } finally {
         if (!cancelled) setLoading(false)
-      })
+      }
+    }
+    void loadSummary()
 
     return () => { cancelled = true }
   }, [open, consultationId])
@@ -804,20 +845,26 @@ const NutritionistFollowUpModal = ({
 
   useEffect(() => {
     if (!open || !consultation) return
-    setError(null)
-    if (consultation.followUp) {
-      setEvaluation(consultation.followUp.nutritionStatusEvaluation || '')
-      setRecommendations(consultation.followUp.dietaryRecommendations || '')
-      setNextDate(consultation.followUp.nextEvaluationDate ? new Date(consultation.followUp.nextEvaluationDate).toISOString().slice(0, 10) : '')
-      setNotes(consultation.followUp.specialNotes || '')
-    } else {
-      setEvaluation('')
-      setRecommendations('')
-      const d = new Date()
-      d.setDate(d.getDate() + 14)
-      setNextDate(d.toISOString().slice(0, 10))
-      setNotes('')
+    let cancelled = false
+    const syncForm = () => {
+      if (cancelled) return
+      setError(null)
+      if (consultation.followUp) {
+        setEvaluation(consultation.followUp.nutritionStatusEvaluation || '')
+        setRecommendations(consultation.followUp.dietaryRecommendations || '')
+        setNextDate(consultation.followUp.nextEvaluationDate ? new Date(consultation.followUp.nextEvaluationDate).toISOString().slice(0, 10) : '')
+        setNotes(consultation.followUp.specialNotes || '')
+      } else {
+        setEvaluation('')
+        setRecommendations('')
+        const d = new Date()
+        d.setDate(d.getDate() + 14)
+        setNextDate(d.toISOString().slice(0, 10))
+        setNotes('')
+      }
     }
+    void Promise.resolve().then(syncForm)
+    return () => { cancelled = true }
   }, [open, consultation])
 
   if (!open || !consultation) return null
@@ -841,8 +888,9 @@ const NutritionistFollowUpModal = ({
       })
       onSuccess()
       onClose()
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Gagal menyimpan catatan follow-up.')
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      setError(msg || 'Gagal menyimpan catatan follow-up.')
     } finally {
       setSaving(false)
     }
@@ -1003,25 +1051,28 @@ const UserFollowUpModal = ({
   useEffect(() => {
     if (!open || !consultationId) return
     let cancelled = false
-    setLoading(true)
-    setError(null)
 
-    teleNutritionistService.getUserFollowUp(consultationId)
-      .then(res => {
+    const loadFollowUp = async () => {
+      setLoading(true)
+      setError(null)
+      try {
+        const res = await teleNutritionistService.getUserFollowUp(consultationId)
         if (!cancelled) setFollowUp(res)
-      })
-      .catch(err => {
+      } catch (err: unknown) {
         if (!cancelled) {
-          if (err.response?.status === 404) {
+          const status = (err as { response?: { status?: number; data?: { message?: string } } })?.response?.status
+          const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+          if (status === 404) {
             setFollowUp(null)
           } else {
-            setError(err.response?.data?.message || 'Gagal memuat catatan follow-up.')
+            setError(msg || 'Gagal memuat catatan follow-up.')
           }
         }
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false)
-      })
+      }
+    }
+    void loadFollowUp()
 
     return () => { cancelled = true }
   }, [open, consultationId])
@@ -1240,19 +1291,29 @@ const KonsultasiCard = ({
         </span>
       </div>
 
-      {/* ── Specialist Info ── */}
+      {/* ── Specialist / Patient Info ── */}
       <div style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', gap: 14 }}>
-        <div style={{ width: 52, height: 52, borderRadius: '50%', overflow: 'hidden', border: `2px solid ${NG.border}`, flexShrink: 0 }}>
+        <div style={{ width: 52, height: 52, borderRadius: '50%', overflow: 'hidden', border: `2px solid ${NG.border}`, flexShrink: 0, background: NG.light, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <img
-            src={konsultasi.spesialis.foto}
-            alt={konsultasi.spesialis.nama}
+            src={
+              (isNutritionist ? konsultasi.pasien?.foto : konsultasi.spesialis.foto) ||
+              'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=100&q=80'
+            }
+            alt={isNutritionist ? (konsultasi.pasien?.nama || 'Pasien') : konsultasi.spesialis.nama}
             style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            onError={e => { (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=100&q=80' }}
+            onError={e => {
+              e.currentTarget.onerror = null
+              e.currentTarget.src = 'https://images.unsplash.com/photo-1612349317150-e413f6a5b16d?w=100&q=80'
+            }}
           />
         </div>
         <div>
-          <p style={{ margin: 0, fontFamily: 'Montserrat, sans-serif', fontWeight: 700, fontSize: 16, color: '#1C1917' }}>{konsultasi.spesialis.nama}</p>
-          <p style={{ margin: '3px 0 0', fontFamily: 'var(--font-heading), sans-serif', fontSize: 13, color: NG.primary, fontWeight: 600 }}>{konsultasi.spesialis.spesialisasi}</p>
+          <p style={{ margin: 0, fontFamily: 'Montserrat, sans-serif', fontWeight: 700, fontSize: 16, color: '#1C1917' }}>
+            {isNutritionist ? (konsultasi.pasien?.nama || 'Pasien NutriGrow') : konsultasi.spesialis.nama}
+          </p>
+          <p style={{ margin: '3px 0 0', fontFamily: 'var(--font-heading), sans-serif', fontSize: 13, color: NG.primary, fontWeight: 600 }}>
+            {isNutritionist ? (konsultasi.pasien?.email || 'Pasien Konsultasi') : konsultasi.spesialis.spesialisasi}
+          </p>
         </div>
       </div>
 
@@ -1510,32 +1571,34 @@ export default function KonsultasiSaya() {
   const [followUpEditTarget, setFollowUpEditTarget] = useState<Konsultasi | null>(null)
   const [userFollowUpTarget, setUserFollowUpTarget] = useState<number | null>(null)
 
-  const fetchConsultations = async () => {
-    setLoading(true)
+  const fetchConsultations = useCallback(async () => {
     try {
       const data = await teleNutritionistService.getMyConsultations()
-      setKonsultasiList(data.map(mapConsultation))
+      setKonsultasiList(data.map((row) => mapConsultation(row as unknown as ApiConsultationRow)))
     } catch (error) {
       console.error('Failed to fetch consultations:', error)
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
-    fetchConsultations()
-  }, [])
+    void Promise.resolve().then(() => fetchConsultations())
+  }, [fetchConsultations])
 
   const filteredKonsultasi = konsultasiList.filter(k => k.status === activeStatus)
 
   const handleRescheduleConfirm = async (newDate: string, newTime: string) => {
-    if (!rescheduleTarget) return
+    if (!rescheduleTarget?.rawId) return
     try {
-      alert(`Jadwal ulang untuk ${rescheduleTarget.id} ke ${newDate} jam ${newTime} berhasil (simulasi).`)
+      const [hh = '09', mm = '00'] = newTime.split(':')
+      const iso = new Date(`${newDate}T${hh.padStart(2, '0')}:${mm.padStart(2, '0')}:00+07:00`).toISOString()
+      await teleNutritionistService.reschedule(rescheduleTarget.rawId, iso)
       setRescheduleTarget(null)
-      fetchConsultations()
-    } catch (error) {
-      alert('Gagal menjadwalkan ulang.')
+      await fetchConsultations()
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      alert(msg || 'Gagal menjadwalkan ulang.')
     }
   }
 
@@ -1545,42 +1608,47 @@ export default function KonsultasiSaya() {
       return
     }
 
-    const clientKey = import.meta.env.VITE_MIDTRANS_CLIENT_KEY || 'Mid-client-GyD94WGg2nwb8eB1'
-    await loadMidtransSnapScript(clientKey, false)
+    const fallbackKey = (import.meta.env.VITE_MIDTRANS_CLIENT_KEY || '').trim()
+    const clientKey = (konsultasi.midtransClientKey || fallbackKey || '').trim()
+    if (!clientKey) {
+      alert('Konfigurasi Midtrans client key belum tersedia.')
+      return
+    }
+    await loadMidtransSnapScript(clientKey, Boolean(konsultasi.midtransIsProduction))
 
     if (window.snap) {
       window.snap.pay(konsultasi.transaksi.snapToken, {
         onSuccess: async () => {
           if (konsultasi.rawId) {
             try {
-              // Manual confirmation to speed up UI update
               await teleNutritionistService.confirmPayment(konsultasi.rawId)
             } catch (err) {
               console.error('confirmPayment error:', err)
             }
           }
-          fetchConsultations()
+          await fetchConsultations()
         },
         onPending: () => {
-          fetchConsultations()
+          void fetchConsultations()
         },
         onError: () => alert('Pembayaran gagal.'),
         onClose: () => {
-          fetchConsultations()
+          void fetchConsultations()
         }
       })
     }
   }
 
-  const handleCancelConfirm = async () => {
+  const handleCancelConfirm = async (reason: string) => {
     if (!cancelTarget) return
     try {
-      const id = parseInt(cancelTarget.id.replace('LM-', ''))
-      await teleNutritionistService.cancel(id)
+      const id = cancelTarget.rawId ?? parseInt(cancelTarget.id.replace('LM-', ''), 10)
+      await teleNutritionistService.cancel(id, reason)
       setCancelTarget(null)
-      fetchConsultations()
-    } catch (error) {
-      alert('Gagal membatalkan konsultasi.')
+      await fetchConsultations()
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      alert(msg || 'Gagal membatalkan konsultasi.')
     }
   }
 

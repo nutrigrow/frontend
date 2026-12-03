@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import NutriGrowLogo2 from '../assets/logo/logo-nutrigrow-2.svg'
+import NutriGrowLogo2 from '../assets/logo/logo-nutrigrow-2.webp'
 import EllipseAsset   from '../assets/asset/asset-ellipse.svg'
 import EmailIcon      from '../assets/icons/icon-email.svg'
 

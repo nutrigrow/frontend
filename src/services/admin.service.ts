@@ -1,5 +1,15 @@
 import { apiClient } from "./api";
 
+export type AdminQueryParams = Record<string, string | number | boolean | undefined>;
+
+export interface ConsultationUpdatePayload {
+  status?: "BOOKED" | "CONFIRMED" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+  metode?: "VIDEO_CALL" | "CHAT";
+  jadwalSesi?: string;
+  catatanKonsultasi?: string | null;
+  linkMeeting?: string | null;
+}
+
 export interface UserStats {
   total: number;
   active: number;
@@ -88,7 +98,7 @@ export interface Nutritionist {
   registrasiMedis: string | null;
   noTelepon: string | null;
   bidangKeahlian: string | null;
-  jadwal: any;
+  jadwal: unknown;
   biayaVideoCall: number;
   biayaChat: number;
   fotoUrl: string | null;
@@ -255,6 +265,7 @@ export interface Consultation {
     midtransOrderId: string;
     statusBayar: string;
     totalHarga: number;
+    paidAt?: string | null;
   };
 }
 
@@ -300,7 +311,7 @@ export const adminService = {
   },
 
   // ─── Users ──────────────────────────────────────────────────────────────────
-  getUsers: async (params?: any): Promise<UsersResponse> => {
+  getUsers: async (params?: AdminQueryParams): Promise<UsersResponse> => {
     const { data } = await apiClient.get("/api/admin/users", { params });
     return data.data;
   },
@@ -316,7 +327,7 @@ export const adminService = {
   },
 
   // ─── Products ───────────────────────────────────────────────────────────────
-  getProducts: async (params?: any): Promise<ProductsResponse> => {
+  getProducts: async (params?: AdminQueryParams): Promise<ProductsResponse> => {
     const { data } = await apiClient.get("/api/admin/products", { params });
     return data.data;
   },
@@ -341,17 +352,17 @@ export const adminService = {
   },
 
   // ─── Nutritionists ──────────────────────────────────────────────────────────
-  getNutritionists: async (params?: any): Promise<NutritionistsResponse> => {
+  getNutritionists: async (params?: AdminQueryParams): Promise<NutritionistsResponse> => {
     const { data } = await apiClient.get("/api/admin/nutritionists", { params });
     return data.data;
   },
 
-  createNutritionist: async (body: any): Promise<Nutritionist> => {
+  createNutritionist: async (body: Record<string, unknown>): Promise<Nutritionist> => {
     const { data } = await apiClient.post("/api/admin/nutritionists", body);
     return data.data.nutritionist;
   },
 
-  updateNutritionist: async (id: number | string, body: any): Promise<Nutritionist> => {
+  updateNutritionist: async (id: number | string, body: Record<string, unknown>): Promise<Nutritionist> => {
     const { data } = await apiClient.patch(`/api/admin/nutritionists/${id}`, body);
     return data.data.nutritionist;
   },
@@ -362,7 +373,7 @@ export const adminService = {
   },
 
   // ─── Articles ───────────────────────────────────────────────────────────────
-  getArticles: async (params?: any): Promise<ArticlesResponse> => {
+  getArticles: async (params?: AdminQueryParams): Promise<ArticlesResponse> => {
     const { data } = await apiClient.get("/api/admin/articles", { params });
     return data.data;
   },
@@ -387,7 +398,7 @@ export const adminService = {
   },
 
   // ─── Shop Orders ────────────────────────────────────────────────────────────
-  getShopOrders: async (params?: any): Promise<ShopOrdersResponse> => {
+  getShopOrders: async (params?: AdminQueryParams): Promise<ShopOrdersResponse> => {
     const { data } = await apiClient.get("/api/admin/orders/shop", { params });
     return data.data;
   },
@@ -398,12 +409,12 @@ export const adminService = {
   },
 
   // ─── Consultations ──────────────────────────────────────────────────────────
-  getConsultations: async (params?: any): Promise<ConsultationsResponse> => {
+  getConsultations: async (params?: AdminQueryParams): Promise<ConsultationsResponse> => {
     const { data } = await apiClient.get("/api/admin/consultations", { params });
     return data.data;
   },
 
-  updateConsultation: async (id: number | string, body: any): Promise<Consultation> => {
+  updateConsultation: async (id: number | string, body: ConsultationUpdatePayload): Promise<Consultation> => {
     const { data } = await apiClient.patch(`/api/admin/consultations/${id}`, body);
     return data.data.consultation;
   },

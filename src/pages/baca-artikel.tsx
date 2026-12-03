@@ -14,6 +14,9 @@ import { type ArticleSection } from '../data/articles'
 import { articleService, type ArticleDetail, type ArticleCard } from '../services/article.service'
 import { rewardService } from '../services/reward.service'
 import { CardArtikel } from '../components/card-artikel'
+import { useAuth } from '../context/AuthContext'
+import { buildImageUrl } from '../services/shop.service'
+import ArticleFallbackImg from '../assets/images/img-article-1.webp'
 
 // ─── Breakpoint Hook ──────────────────────────────────────────────────────────
 const useBreakpoint = () => {
@@ -300,6 +303,7 @@ function ArticleNotFound() {
 export default function BacaArtikel() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { user, isLoggedIn } = useAuth()
   const bp = useBreakpoint()
   const isMobile = bp === 'mobile'
   const isTablet = bp === 'tablet'
@@ -316,31 +320,34 @@ export default function BacaArtikel() {
     window.scrollTo({ top: 0, behavior: 'instant' })
     if (!id) return
 
+    let cancelled = false
     const fetchArticle = async () => {
-      setLoading(true)
-      setNotFound(false)
       try {
         const data = await articleService.getArticleById(id)
+        if (cancelled) return
         setArticle(data)
         const related = await articleService.getRelatedArticles(id)
-        setRelatedArticles(related)
+        if (!cancelled) setRelatedArticles(related)
       } catch {
-        setNotFound(true)
+        if (!cancelled) setNotFound(true)
       } finally {
-        setLoading(false)
+        if (!cancelled) setLoading(false)
       }
     }
-    fetchArticle()
+    void fetchArticle()
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
-  // Rekam riwayat baca untuk gamification (+5 poin, maks 3 artikel/hari)
+  // Rekam riwayat baca untuk gamification (+5 poin, maks 3 artikel/hari) — hanya untuk pasien yang sudah login
   useEffect(() => {
-    if (!article?.id) return
+    if (!article?.id || !isLoggedIn || user?.role?.toUpperCase() !== 'USER') return
     const timer = setTimeout(() => {
       rewardService.readArticle(article.id).catch(() => {})
     }, 5000)
     return () => clearTimeout(timer)
-  }, [article?.id])
+  }, [article?.id, isLoggedIn, user?.role])
 
   const categoryColor = article
     ? (CATEGORY_COLOR[article.category] ?? CATEGORY_COLOR['MPASI'])
@@ -353,8 +360,8 @@ export default function BacaArtikel() {
     container.scrollBy({ left: dir === 'right' ? itemWidth + 16 : -(itemWidth + 16), behavior: 'smooth' })
   }
 
-  const fallbackImage = 'https://images.unsplash.com/photo-1490818387583-1baba5e638af?w=1200&q=80'
-  const heroSrc = article?.image && article.image.trim() !== '' ? article.image : fallbackImage
+  const fallbackImage = ArticleFallbackImg
+  const heroSrc = article?.image && article.image.trim() !== '' ? buildImageUrl(article.image) : fallbackImage
 
   if (loading) {
     return (
@@ -651,7 +658,8 @@ export default function BacaArtikel() {
                   display: 'block',
                 }}
                 onError={e => {
-                  ;(e.currentTarget as HTMLImageElement).src = fallbackImage
+                  e.currentTarget.onerror = null
+                  e.currentTarget.src = fallbackImage
                 }}
               />
             </motion.div>
@@ -677,7 +685,7 @@ export default function BacaArtikel() {
                   margin: '0 0 24px',
                 }}
               >
-                {article.content.intro}
+                {article.content?.intro ?? article.description}
               </p>
 
               {/* Divider */}
@@ -690,7 +698,7 @@ export default function BacaArtikel() {
               />
 
               {/* Sections */}
-              {article.content.sections.map((section: ArticleSection, idx: number) => (
+              {(article.content?.sections ?? []).map((section: ArticleSection, idx: number) => (
                 <RenderSection key={idx} section={section} isMobile={isMobile} />
               ))}
             </motion.div>
