@@ -9,7 +9,7 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!isLoggedIn) {
-    return <Navigate to="/" replace />
+    return <Navigate to="/sign-in" replace />
   }
 
   if (user?.role?.toUpperCase() === 'ADMIN') {

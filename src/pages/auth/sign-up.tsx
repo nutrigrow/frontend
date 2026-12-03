@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import BowlImg from '../../assets/images/img-bowl.png'
+import BowlImg from '../../assets/images/img-bowl.webp'
 import GreenGradientAsset from '../../assets/asset/asset-green-gradient.svg'
 import { authService } from '../../services/api'
 
@@ -174,13 +174,23 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
   const [password, setPassword]               = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
 
-  const [errors, setErrors] = useState({
-    email: '',
-    name: '',
-    password: '',
-    confirmPassword: '',
-  })
-
+  const errors = useMemo(() => {
+    const newErrors = { email: '', name: '', password: '', confirmPassword: '' };
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (email && !emailRegex.test(email)) {
+      newErrors.email = 'Please enter a valid email address';
+    }
+    if (name && name.length < 3) {
+      newErrors.name = 'Name must be at least 3 characters long';
+    }
+    if (password && password.length < 8) {
+      newErrors.password = 'Password must be at least 8 characters long';
+    }
+    if (confirmPassword && confirmPassword !== password) {
+      newErrors.confirmPassword = 'Passwords do not match';
+    }
+    return newErrors;
+  }, [email, name, password, confirmPassword]);
   const [showPassword, setShowPassword]       = useState(false)
   const [showConfirm, setShowConfirm]         = useState(false)
   const [keepSigned, setKeepSigned]           = useState(false)
@@ -211,39 +221,13 @@ const [loading, setLoading] = useState(false)
     try {
       await authService.register(name, email, password);
       setSuccess('Pendaftaran berhasil! Cek email kamu untuk verifikasi akun.');
-    } catch (err: any) {
-      setError(err.response?.data?.message ?? 'Gagal mendaftar. Silakan coba lagi.');
+    } catch (err: unknown) {
+      const apiErr = err as { response?: { data?: { message?: string } } };
+      setError(apiErr.response?.data?.message ?? 'Gagal mendaftar. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
   };
-
-  const validate = () => {
-    const newErrors = { email: '', name: '', password: '', confirmPassword: '' }
-    
-    // Email regex
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (email && !emailRegex.test(email)) {
-        newErrors.email = 'Please enter a valid email address';
-    }
-    // Name check
-    if (name && name.length < 3) {
-        newErrors.name = 'Name must be at least 3 characters long';
-    }
-    // Password strength
-    if (password && password.length < 8) {
-        newErrors.password = 'Password must be at least 8 characters long';
-    }
-    // Confirm password match
-    if (confirmPassword && confirmPassword !== password) {
-        newErrors.confirmPassword = 'Passwords do not match';
-    }
-    setErrors(newErrors)
-  }
-
-  useEffect(() => {
-    validate()
-  }, [email, name, password, confirmPassword])
 
   const getBorderColor = (field: keyof typeof errors, isFocused: boolean) => {
     if (errors[field]) return '#EF4444' 
@@ -506,6 +490,8 @@ const [loading, setLoading] = useState(false)
 
         {/* Google button */}
         <button
+          type="button"
+          onClick={authService.loginWithGoogle}
           style={{ display: 'flex', padding: '12px 16px', justifyContent: 'center', alignItems: 'center', width: '100%', borderRadius: 8, border: '1px solid #E2E8F0', background: '#FFF', boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', cursor: 'pointer', gap: 10, marginBottom: 24, transition: 'background 150ms ease' }}
           onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#f8fafc' }}
           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#FFF' }}

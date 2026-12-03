@@ -15,7 +15,7 @@ import {
   Package,
 } from 'lucide-react'
 import { CardNutrishop } from '../components/card-nutrishop'
-import FoodsImg from '../assets/images/img-foods.svg'
+import FoodsImg from '../assets/images/img-foods.webp'
 import { shopService } from '../services/shop.service'
 import { useAuth } from '../context/AuthContext'
 import { motion } from 'motion/react'
@@ -659,19 +659,30 @@ export default function NutriShop() {
   const isMobile = bp === 'mobile'
   const paddingInline = getPaddingInline(bp)
   const [products, setProducts] = useState<Product[]>([])
-  const [productsLoading, setProductsLoading] = useState(true)
-  const [productsError, setProductsError] = useState<string | null>(null)
+  const [productsLoading, setProductsLoading] = useState(isLoggedIn)
+  const [productsError, setProductsError] = useState<string | null>(
+    isLoggedIn ? null : 'Silakan masuk ke akun NutriGrow Anda untuk mengakses katalog NutriShop.'
+  )
 
   useEffect(() => {
+    if (!isLoggedIn) return
     let cancelled = false
-    setProductsLoading(true)
-    setProductsError(null)
-    shopService.getProducts()
-      .then((data) => { if (!cancelled) setProducts(data) })
-      .catch(() => { if (!cancelled) setProductsError("Gagal memuat produk. Pastikan kamu sudah login.") })
-      .finally(() => { if (!cancelled) setProductsLoading(false) })
+    const loadProducts = async () => {
+      try {
+        const data = await shopService.getProducts()
+        if (!cancelled) {
+          setProducts(data)
+          setProductsError(null)
+        }
+      } catch {
+        if (!cancelled) setProductsError('Gagal memuat produk NutriShop. Silakan coba lagi.')
+      } finally {
+        if (!cancelled) setProductsLoading(false)
+      }
+    }
+    void loadProducts()
     return () => { cancelled = true }
-  }, [])
+  }, [isLoggedIn])
 
   // ── Filter state ──
   const categories = useMemo(() => {
@@ -739,9 +750,10 @@ export default function NutriShop() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  useEffect(() => {
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value)
     setCurrentPage(1)
-  }, [searchQuery])
+  }
 
   return (
     <div style={{ minHeight: '100vh', background: '#FAFAF9', fontFamily: 'var(--font-heading), sans-serif' }}>
@@ -964,7 +976,7 @@ export default function NutriShop() {
                     type="text"
                     placeholder="Cari Produk Sehat..."
                     value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
+                    onChange={e => handleSearchChange(e.target.value)}
                     style={{
                       width: '100%',
                       padding: '10px 12px 10px 36px',
@@ -1001,17 +1013,37 @@ export default function NutriShop() {
               </div>
             )}
 
-            {/* Error state */}
+            {/* Error / Guest state */}
             {!productsLoading && productsError && (
               <div style={{ textAlign: 'center', padding: '48px 24px', color: '#78716C', fontFamily: 'var(--font-heading), sans-serif' }}>
-                <div style={{ fontSize: 40, marginBottom: 12 }}>⚠️</div>
-                <p style={{ fontWeight: 700, color: '#1c1917', marginBottom: 6 }}>Produk tidak tersedia</p>
-                <p style={{ fontSize: 13 }}>{productsError}</p>
+                <div style={{ fontSize: 40, marginBottom: 12 }}>{isLoggedIn ? '⚠️' : '🔒'}</div>
+                <p style={{ fontWeight: 700, color: '#1c1917', marginBottom: 6 }}>
+                  {isLoggedIn ? 'Produk tidak tersedia' : 'Masuk untuk Berbelanja di NutriShop'}
+                </p>
+                <p style={{ fontSize: 13, marginBottom: !isLoggedIn ? 16 : 0 }}>{productsError}</p>
+                {!isLoggedIn && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/sign-in')}
+                    style={{
+                      background: '#628141',
+                      color: '#fff',
+                      border: 'none',
+                      borderRadius: 10,
+                      padding: '10px 22px',
+                      fontWeight: 700,
+                      fontSize: 13,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Masuk ke NutriGrow
+                  </button>
+                )}
               </div>
             )}
 
             {/* Products Grid */}
-            {!productsLoading && !productsError && paginatedProducts.length > 0 ? (
+            {!productsLoading && !productsError && paginatedProducts.length > 0 && (
               <div
                 style={{
                   display: 'grid',
@@ -1031,7 +1063,9 @@ export default function NutriShop() {
                   />
                 ))}
               </div>
-            ) : (
+            )}
+
+            {!productsLoading && !productsError && paginatedProducts.length === 0 && (
               <div
                 style={{
                   textAlign: 'center',

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from './AuthContext';
@@ -71,6 +71,8 @@ export function MonitoringProvider({ children }: { children: ReactNode }) {
   const [fetched, setFetched] = useState<MonitoringNotification[]>([]);
   const [readState, setReadState] = useState<{ key: string; ids: string[] }>({ key: '', ids: [] });
   const [activeToast, setActiveToast] = useState<MonitoringNotification | null>(null);
+  const requestSeqRef = useRef(0);
+  const lastAutoRefreshRef = useRef(0);
 
   // Non-pasien (admin / ahli gizi / belum login) tidak mendapat notifikasi monitoring
   const notifications = useMemo(() => (isPatient ? fetched : []), [isPatient, fetched]);
@@ -83,29 +85,37 @@ export function MonitoringProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (!isPatient) return;
+    const seq = ++requestSeqRef.current;
     let list: MonitoringNotification[];
     try {
       list = await monitoringService.getNotifications();
     } catch {
       return; // gagal memuat → biarkan daftar sebelumnya
     }
+    if (seq !== requestSeqRef.current) return;
+
+    lastAutoRefreshRef.current = Date.now();
     setFetched(list);
 
     // Pop-up: satu notifikasi prioritas tertinggi, sekali per slot pengiriman
     const slot = currentDeliverySlot();
     if (list.length > 0 && readJson<string | null>(toastKey, null) !== slot) {
-      setActiveToast(list[0]);
       writeJson(toastKey, slot);
+      setActiveToast(list[0]);
     }
   }, [isPatient, toastKey]);
 
   // Muat ulang saat pindah halaman (mis. setelah user mencatat data) dan saat tab kembali aktif
   useEffect(() => {
-    refresh();
+    void Promise.resolve().then(() => refresh());
   }, [refresh, location.pathname]);
 
   useEffect(() => {
-    const onFocus = () => refresh();
+    const onFocus = () => {
+      if (Date.now() - lastAutoRefreshRef.current >= 15000) {
+        void refresh();
+      }
+    };
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);

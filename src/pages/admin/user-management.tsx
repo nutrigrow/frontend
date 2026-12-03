@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   Search,
@@ -255,6 +255,47 @@ function DetailModal({ user, onClose }: { user: UserData; onClose: () => void })
   );
 }
 
+const UserDateFilterModal = ({
+  filterDateFrom,
+  filterDateTo,
+  setFilterDateFrom,
+  setFilterDateTo,
+  onReset,
+  onApply,
+  onClose,
+}: {
+  filterDateFrom: string;
+  filterDateTo: string;
+  setFilterDateFrom: (v: string) => void;
+  setFilterDateTo: (v: string) => void;
+  onReset: () => void;
+  onApply: () => void;
+  onClose: () => void;
+}) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
+    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+      <div className="flex items-center justify-between p-5 border-b border-gray-100">
+        <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
+        <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
+      </div>
+      <div className="p-5 space-y-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Bergabung Dari</label>
+          <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Bergabung Sampai</label>
+          <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+        </div>
+      </div>
+      <div className="flex gap-3 p-5 pt-0">
+        <button onClick={onReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
+        <button onClick={onApply} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
+      </div>
+    </div>
+  </div>
+);
+
 export default function UserManagement() {
   const [users, setUsers] = useState<UserData[]>([]);
   const [search, setSearch] = useState("");
@@ -276,10 +317,9 @@ export default function UserManagement() {
 
   const ITEMS_PER_PAGE = 10;
 
-  const fetchUsers = async () => {
-    setLoading(true);
+  const fetchUsers = useCallback(async () => {
     try {
-      const params: any = {
+      const params: Record<string, string | number | undefined> = {
         page: currentPage,
         limit: ITEMS_PER_PAGE,
         search: search.trim() || undefined,
@@ -318,12 +358,12 @@ export default function UserManagement() {
       setUsers(mapped);
       setTotalPages(res.pagination.totalPages);
       setTotalCount(res.pagination.total);
-      
+
       setStats({
         total: res.stats.total,
         active: res.stats.active,
         admins: res.stats.admins,
-        newUsers: res.stats.total - res.stats.inactive, // fallback metric
+        newUsers: res.stats.total - res.stats.inactive,
       });
     } catch (error) {
       console.error("Failed to fetch users", error);
@@ -331,20 +371,21 @@ export default function UserManagement() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, search, roleFilter, statusFilter, sortBy, filterDateFrom, filterDateTo]);
 
   useEffect(() => {
-    fetchUsers();
-  }, [search, roleFilter, statusFilter, sortBy, currentPage, filterDateFrom, filterDateTo]);
+    void Promise.resolve().then(() => fetchUsers());
+  }, [fetchUsers]);
 
   async function handleToggleActive(user: UserData) {
     const nextActive = user.status === "Nonaktif";
     try {
       await adminService.setUserActive(user.rawId, nextActive);
       toast.success(`Status ${user.name} berhasil diubah menjadi ${nextActive ? "Aktif" : "Nonaktif"}`);
-      fetchUsers();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal mengubah status pengguna");
+      await fetchUsers();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal mengubah status pengguna");
     }
   }
 
@@ -354,9 +395,10 @@ export default function UserManagement() {
     try {
       await adminService.deleteUser(rawId);
       toast.success("Pengguna berhasil dihapus");
-      fetchUsers();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menghapus pengguna");
+      await fetchUsers();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal menghapus pengguna");
     }
     setDeleteTarget(null);
   }
@@ -367,6 +409,7 @@ export default function UserManagement() {
   }
 
   function applyFilter() {
+    setCurrentPage(1);
     setShowFilterModal(false);
     toast.success("Filter diterapkan");
   }
@@ -374,6 +417,7 @@ export default function UserManagement() {
   function resetFilter() {
     setFilterDateFrom("");
     setFilterDateTo("");
+    setCurrentPage(1);
     setShowFilterModal(false);
     toast.success("Filter direset");
   }
@@ -381,33 +425,6 @@ export default function UserManagement() {
   function goPage(p: number) {
     setCurrentPage(Math.max(1, Math.min(p, totalPages || 1)));
   }
-
-  useEffect(() => { setCurrentPage(1); }, [search, roleFilter, statusFilter, sortBy, filterDateFrom, filterDateTo]);
-
-  const FilterModal = () => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setShowFilterModal(false)}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
-          <button onClick={() => setShowFilterModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Bergabung Dari</label>
-            <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Bergabung Sampai</label>
-            <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-          </div>
-        </div>
-        <div className="flex gap-3 p-5 pt-0">
-          <button onClick={resetFilter} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
-          <button onClick={applyFilter} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <AdminLayout>
@@ -446,7 +463,7 @@ export default function UserManagement() {
 
             <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className={selectCls}>
+                <select value={roleFilter} onChange={(e) => { setRoleFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Peran</option>
                   <option>Admin</option>
                   <option>Pengguna</option>
@@ -455,7 +472,7 @@ export default function UserManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
+                <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Status</option>
                   <option>Aktif</option>
                   <option>Nonaktif</option>
@@ -463,7 +480,7 @@ export default function UserManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className={selectCls}>
+                <select value={sortBy} onChange={(e) => { setSortBy(e.target.value as SortOption); setCurrentPage(1); }} className={selectCls}>
                   <option value="nama-az">Nama A-Z</option>
                   <option value="nama-za">Nama Z-A</option>
                   <option value="bergabung-terbaru">Bergabung Terbaru</option>
@@ -611,7 +628,17 @@ export default function UserManagement() {
 
       {deleteTarget && <DeleteModal name={deleteTarget.name} onConfirm={handleDelete} onClose={() => setDeleteTarget(null)} />}
       {detailTarget && <DetailModal user={detailTarget} onClose={() => setDetailTarget(null)} />}
-      {showFilterModal && <FilterModal />}
+      {showFilterModal && (
+        <UserDateFilterModal
+          filterDateFrom={filterDateFrom}
+          filterDateTo={filterDateTo}
+          setFilterDateFrom={setFilterDateFrom}
+          setFilterDateTo={setFilterDateTo}
+          onReset={resetFilter}
+          onApply={applyFilter}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
     </AdminLayout>
   );
 }

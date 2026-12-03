@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import BowlImg from '../../assets/images/img-bowl.png'
+import BowlImg from '../../assets/images/img-bowl.webp'
 import GreenGradientAsset from '../../assets/asset/asset-green-gradient.svg'
 import { useAuth } from '../../context/AuthContext'
 import { authService } from '../../services/api'
@@ -212,8 +212,9 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
       } else {
         navigate('/dashboard')
       }
-    } catch (err: any) {
-      setError(err.response?.data?.message ?? 'Login gagal. Periksa kembali email dan password kamu.')
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      setError(msg ?? 'Login gagal. Periksa kembali email dan password kamu.')
     } finally {
       setLoading(false)
     }

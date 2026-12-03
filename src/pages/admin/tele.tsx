@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { 
   Search, Download, ChevronDown, ChevronUp,
   X, Calendar, Users,
@@ -6,7 +6,7 @@ import {
   ChevronLeft, ChevronRight 
 } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
-import { adminService, type Consultation } from "../../services/admin.service";
+import { adminService, type AdminQueryParams, type Consultation, type ConsultationUpdatePayload } from "../../services/admin.service";
 import { toast } from "sonner";
 
 type StatusTele = "Semua" | "Menunggu" | "Akan Datang" | "Berlangsung" | "Selesai" | "Dibatalkan";
@@ -105,8 +105,56 @@ function getPaginationPages(current: number, total: number): (number | "...")[] 
   return pages;
 }
 
+function TeleSortIcon({ field, sortField, sortAsc }: { field: "dateSort" | "total"; sortField: "dateSort" | "total"; sortAsc: boolean }) {
+  if (sortField !== field) return <ChevronDown size={12} className="text-gray-300" />;
+  return sortAsc ? <ChevronUp size={12} /> : <ChevronDown size={12} />;
+}
+
+function getConsultationErrorMessage(error: unknown, fallback: string): string {
+  const apiErr = error as { response?: { data?: { message?: string } } };
+  return apiErr.response?.data?.message || fallback;
+}
+
+function mapBackendConsultation(c: Consultation): TransaksiTele {
+  const statusMapBack: Record<string, Exclude<StatusTele, "Semua">> = {
+    BOOKED: "Menunggu",
+    CONFIRMED: "Akan Datang",
+    IN_PROGRESS: "Berlangsung",
+    DONE: "Selesai",
+    CANCELLED: "Dibatalkan",
+  };
+
+  const methodMapBack: Record<string, MetodeType> = {
+    VIDEO_CALL: "Video Call",
+    CHAT: "Chat",
+  };
+
+  return {
+    id: `TELE-${String(c.id).padStart(3, "0")}`,
+    rawId: c.id,
+    user: c.user?.nama || "Pasien",
+    userInitials: getInitials(c.user?.nama || "Pasien"),
+    userColor: getAvatarColor(c.user?.nama || "Pasien"),
+    nutritionist: c.ahliGizi?.nama || "Spesialis",
+    nutriInitials: getInitials(c.ahliGizi?.nama || "Spesialis"),
+    nutriColor: getAvatarColor(c.ahliGizi?.nama || "Spesialis"),
+    spesialisasi: c.ahliGizi?.spesialisasi || "Ahli Gizi",
+    tanggal: formatDateOnly(c.jadwalSesi),
+    waktu: formatTimeOnly(c.jadwalSesi),
+    jadwalSesiIso: c.jadwalSesi,
+    metode: methodMapBack[c.metode] || "Video Call",
+    total: c.transaksi?.totalHarga || 0,
+    status: statusMapBack[c.status] || "Menunggu",
+    createdAt: formatDatetimeID(c.createdAt),
+    paidAt: c.transaksi?.statusBayar === "SUCCESS" ? formatDatetimeID(c.transaksi.paidAt ?? c.updatedAt) : null,
+    dateSort: c.jadwalSesi ? c.jadwalSesi.split("T")[0] : "",
+    linkMeeting: c.linkMeeting || "",
+    catatan: c.catatanKonsultasi || "",
+  };
+}
+
 // ── Edit Modal ─────────────────────────────────────────────────────────────
-function EditModal({ sesi, onSave, onClose }: { sesi: TransaksiTele; onSave: (body: any) => void; onClose: () => void; }) {
+function EditModal({ sesi, onSave, onClose }: { sesi: TransaksiTele; onSave: (body: ConsultationUpdatePayload) => void; onClose: () => void; }) {
   const [status, setStatus] = useState<Exclude<StatusTele, "Semua">>(sesi.status);
   const [metode, setMetode] = useState<MetodeType>(sesi.metode);
   const [jadwalSesi, setJadwalSesi] = useState<string>(getLocalDatetimeString(sesi.jadwalSesiIso));
@@ -117,7 +165,7 @@ function EditModal({ sesi, onSave, onClose }: { sesi: TransaksiTele; onSave: (bo
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    const statusMap: Record<string, string> = {
+    const statusMap: Record<Exclude<StatusTele, "Semua">, NonNullable<ConsultationUpdatePayload["status"]>> = {
       Menunggu: "BOOKED",
       "Akan Datang": "CONFIRMED",
       Berlangsung: "IN_PROGRESS",
@@ -125,12 +173,18 @@ function EditModal({ sesi, onSave, onClose }: { sesi: TransaksiTele; onSave: (bo
       Dibatalkan: "CANCELLED",
     };
 
-    const payload: any = {
+    const trimmedLink = linkMeeting.trim();
+    if (metode === "Video Call" && trimmedLink && !/^https?:\/\//i.test(trimmedLink)) {
+      toast.error("Link meeting harus diawali http:// atau https://");
+      return;
+    }
+
+    const payload: ConsultationUpdatePayload = {
       status: statusMap[status],
       metode: metode === "Video Call" ? "VIDEO_CALL" : "CHAT",
       jadwalSesi: new Date(jadwalSesi).toISOString(),
       catatanKonsultasi: catatan || null,
-      linkMeeting: metode === "Video Call" ? (linkMeeting || null) : null,
+      linkMeeting: metode === "Video Call" ? (trimmedLink || null) : null,
     };
 
     onSave(payload);
@@ -147,14 +201,14 @@ function EditModal({ sesi, onSave, onClose }: { sesi: TransaksiTele; onSave: (bo
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Status Sesi</label>
-              <select value={status} onChange={e => setStatus(e.target.value as any)}
+              <select value={status} onChange={e => setStatus(e.target.value as Exclude<StatusTele, "Semua">)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4a7c59] transition">
                 {allStatuses.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div>
               <label className="block text-xs font-semibold text-gray-600 mb-1">Metode Sesi</label>
-              <select value={metode} onChange={e => setMetode(e.target.value as any)}
+              <select value={metode} onChange={e => setMetode(e.target.value as MetodeType)}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4a7c59] transition">
                 <option value="Video Call">Video Call</option>
                 <option value="Chat">WhatsApp Chat</option>
@@ -306,10 +360,10 @@ export default function TransaksiTeleNutri() {
   const [totalCount, setTotalCount] = useState(0);
   const ITEMS_PER_PAGE = 10;
 
-  const fetchConsultations = async () => {
+  const fetchConsultations = useCallback(async () => {
     setLoading(true);
     try {
-      const params: any = {
+      const params: AdminQueryParams = {
         search: search.trim() || undefined,
         page: currentPage,
         limit: ITEMS_PER_PAGE,
@@ -334,45 +388,6 @@ export default function TransaksiTeleNutri() {
       if (dateTo) params.dateTo = dateTo;
 
       const res = await adminService.getConsultations(params);
-      
-      const mapBackendConsultation = (c: Consultation): TransaksiTele => {
-        const statusMapBack: Record<string, Exclude<StatusTele, "Semua">> = {
-          BOOKED: "Menunggu",
-          CONFIRMED: "Akan Datang",
-          IN_PROGRESS: "Berlangsung",
-          DONE: "Selesai",
-          CANCELLED: "Dibatalkan",
-        };
-
-        const methodMapBack: Record<string, MetodeType> = {
-          VIDEO_CALL: "Video Call",
-          CHAT: "Chat",
-        };
-
-        return {
-          id: `TELE-${String(c.id).padStart(3, "0")}`,
-          rawId: c.id,
-          user: c.user?.nama || "Pasien",
-          userInitials: getInitials(c.user?.nama || "Pasien"),
-          userColor: getAvatarColor(c.user?.nama || "Pasien"),
-          nutritionist: c.ahliGizi?.nama || "Spesialis",
-          nutriInitials: getInitials(c.ahliGizi?.nama || "Spesialis"),
-          nutriColor: getAvatarColor(c.ahliGizi?.nama || "Spesialis"),
-          spesialisasi: c.ahliGizi?.spesialisasi || "Ahli Gizi",
-          tanggal: formatDateOnly(c.jadwalSesi),
-          waktu: formatTimeOnly(c.jadwalSesi),
-          jadwalSesiIso: c.jadwalSesi,
-          metode: methodMapBack[c.metode] || "Video Call",
-          total: c.transaksi?.totalHarga || 0,
-          status: statusMapBack[c.status] || "Menunggu",
-          createdAt: formatDatetimeID(c.createdAt),
-          paidAt: c.transaksi?.statusBayar === "SUCCESS" ? formatDatetimeID(c.updatedAt) : null,
-          dateSort: c.jadwalSesi ? c.jadwalSesi.split("T")[0] : "",
-          linkMeeting: c.linkMeeting || "",
-          catatan: c.catatanKonsultasi || "",
-        };
-      };
-
       let mapped = res.consultations.map(mapBackendConsultation);
 
       // Client-side sorting
@@ -400,24 +415,20 @@ export default function TransaksiTeleNutri() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchConsultations();
   }, [search, filterStatus, filterMetode, sortField, sortAsc, dateFrom, dateTo, currentPage]);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [search, filterStatus, filterMetode, dateFrom, dateTo]);
+    void Promise.resolve().then(() => fetchConsultations());
+  }, [fetchConsultations]);
 
-  async function handleSaveEdit(payload: any) {
+  async function handleSaveEdit(payload: ConsultationUpdatePayload) {
     if (!editTarget) return;
     try {
       await adminService.updateConsultation(editTarget.rawId, payload);
       toast.success("Jadwal & status sesi berhasil diperbarui!");
       fetchConsultations();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal mengubah detail sesi");
+    } catch (error: unknown) {
+      toast.error(getConsultationErrorMessage(error, "Gagal mengubah detail sesi"));
     } finally {
       setEditTarget(null);
     }
@@ -426,7 +437,7 @@ export default function TransaksiTeleNutri() {
   async function handleExport() {
     toast.loading("Menyiapkan data ekspor...");
     try {
-      const params: any = {
+      const params: AdminQueryParams = {
         search: search.trim() || undefined,
         page: 1,
         limit: 999999, // fetch all records that match the filters
@@ -451,45 +462,6 @@ export default function TransaksiTeleNutri() {
       if (dateTo) params.dateTo = dateTo;
 
       const res = await adminService.getConsultations(params);
-      
-      const mapBackendConsultation = (c: Consultation): TransaksiTele => {
-        const statusMapBack: Record<string, Exclude<StatusTele, "Semua">> = {
-          BOOKED: "Menunggu",
-          CONFIRMED: "Akan Datang",
-          IN_PROGRESS: "Berlangsung",
-          DONE: "Selesai",
-          CANCELLED: "Dibatalkan",
-        };
-
-        const methodMapBack: Record<string, MetodeType> = {
-          VIDEO_CALL: "Video Call",
-          CHAT: "Chat",
-        };
-
-        return {
-          id: `TELE-${String(c.id).padStart(3, "0")}`,
-          rawId: c.id,
-          user: c.user?.nama || "Pasien",
-          userInitials: getInitials(c.user?.nama || "Pasien"),
-          userColor: getAvatarColor(c.user?.nama || "Pasien"),
-          nutritionist: c.ahliGizi?.nama || "Spesialis",
-          nutriInitials: getInitials(c.ahliGizi?.nama || "Spesialis"),
-          nutriColor: getAvatarColor(c.ahliGizi?.nama || "Spesialis"),
-          spesialisasi: c.ahliGizi?.spesialisasi || "Ahli Gizi",
-          tanggal: formatDateOnly(c.jadwalSesi),
-          waktu: formatTimeOnly(c.jadwalSesi),
-          jadwalSesiIso: c.jadwalSesi,
-          metode: methodMapBack[c.metode] || "Video Call",
-          total: c.transaksi?.totalHarga || 0,
-          status: statusMapBack[c.status] || "Menunggu",
-          createdAt: formatDatetimeID(c.createdAt),
-          paidAt: c.transaksi?.statusBayar === "SUCCESS" ? formatDatetimeID(c.updatedAt) : null,
-          dateSort: c.jadwalSesi ? c.jadwalSesi.split("T")[0] : "",
-          linkMeeting: c.linkMeeting || "",
-          catatan: c.catatanKonsultasi || "",
-        };
-      };
-
       let mapped = res.consultations.map(mapBackendConsultation);
 
       // Client-side sorting
@@ -524,9 +496,6 @@ export default function TransaksiTeleNutri() {
   function toggleSort(field: "dateSort" | "total") {
     if (sortField === field) setSortAsc(!sortAsc); else { setSortField(field); setSortAsc(false); }
   }
-
-  const SortIcon = ({ field }: { field: "dateSort" | "total" }) =>
-    sortField === field ? sortAsc ? <ChevronUp size={12} /> : <ChevronDown size={12} /> : <ChevronDown size={12} className="text-gray-300" />;
 
   return (
     <AdminLayout>
@@ -599,13 +568,13 @@ export default function TransaksiTeleNutri() {
               <div className="relative w-full">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input className="w-full bg-gray-50 border border-gray-200 rounded-lg py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59] transition"
-                  placeholder="Cari ID, nama pasien, atau nutritionist..." value={search} onChange={e => setSearch(e.target.value)} />
+                  placeholder="Cari ID, nama pasien, atau nutritionist..." value={search} onChange={e => { setSearch(e.target.value); setCurrentPage(1); }} />
               </div>
 
               <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
                 {/* Status dropdown */}
                 <div className="relative flex-1 w-full sm:w-auto">
-                  <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as StatusTele)}
+                  <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value as StatusTele); setCurrentPage(1); }}
                     className="appearance-none border border-gray-200 rounded-lg px-3 py-2 pr-7 text-[13px] sm:text-sm text-gray-700 bg-white outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59] cursor-pointer w-full">
                     <option value="Semua">Semua Status</option>
                     <option value="Menunggu">Menunggu Pembayaran</option>
@@ -619,7 +588,7 @@ export default function TransaksiTeleNutri() {
 
                 {/* Metode dropdown */}
                 <div className="relative flex-1 w-full sm:w-auto">
-                  <select value={filterMetode} onChange={e => setFilterMetode(e.target.value)}
+                  <select value={filterMetode} onChange={e => { setFilterMetode(e.target.value); setCurrentPage(1); }}
                     className="appearance-none border border-gray-200 rounded-lg px-3 py-2 pr-7 text-[13px] sm:text-sm text-gray-700 bg-white outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59] cursor-pointer w-full">
                     {allMetodes.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
@@ -651,17 +620,17 @@ export default function TransaksiTeleNutri() {
             <div className="flex items-center gap-3 px-4 pb-3 flex-wrap bg-gray-50/50 py-2 border-b border-gray-100">
               <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
                 <span className="text-xs text-gray-500 whitespace-nowrap">Dari</span>
-                <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                <input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setCurrentPage(1); }}
                   className="text-xs border-none bg-transparent focus:outline-none text-gray-700 font-medium" />
               </div>
               <span className="text-gray-400 text-sm">—</span>
               <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
                 <span className="text-xs text-gray-500 whitespace-nowrap">Sampai</span>
-                <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                <input type="date" value={dateTo} onChange={e => { setDateTo(e.target.value); setCurrentPage(1); }}
                   className="text-xs border-none bg-transparent focus:outline-none text-gray-700 font-medium" />
               </div>
               {(dateFrom || dateTo) && (
-                <button onClick={() => { setDateFrom(""); setDateTo(""); }} className="text-xs text-red-500 hover:underline font-semibold ml-2">Reset</button>
+                <button onClick={() => { setDateFrom(""); setDateTo(""); setCurrentPage(1); }} className="text-xs text-red-500 hover:underline font-semibold ml-2">Reset</button>
               )}
             </div>
           )}
@@ -680,12 +649,12 @@ export default function TransaksiTeleNutri() {
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pasien</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Spesialis</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100/50" onClick={() => toggleSort("dateSort")}>
-                      <span className="flex items-center gap-1">Jadwal Sesi <SortIcon field="dateSort" /></span>
+                      <span className="flex items-center gap-1">Jadwal Sesi <TeleSortIcon field="dateSort" sortField={sortField} sortAsc={sortAsc} /></span>
                     </th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Metode</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100/50" onClick={() => toggleSort("total")}>
-                      <span className="flex items-center gap-1">Biaya <SortIcon field="total" /></span>
+                      <span className="flex items-center gap-1">Biaya <TeleSortIcon field="total" sortField={sortField} sortAsc={sortAsc} /></span>
                     </th>
                     <th className="text-right px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Aksi</th>
                   </tr>

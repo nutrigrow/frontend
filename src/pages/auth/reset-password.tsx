@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
-import BowlImg from '../../assets/images/img-bowl.png'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import BowlImg from '../../assets/images/img-bowl.webp'
 import GreenGradientAsset from '../../assets/asset/asset-green-gradient.svg'
 import { authService } from '../../services/api'
 
@@ -169,11 +169,17 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
   const isDesktop = bp === 'desktop'
 
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const resetToken = searchParams.get('token')
 
   const [email, setEmail]               = useState('')
   const [emailFocused, setEmailFocused] = useState(false)
   const [emailTouched, setEmailTouched] = useState(false)
   const isEmailValid = /^\S+@\S+\.\S+$/.test(email)
+
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showNewPassword, setShowNewPassword] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState('')
@@ -192,8 +198,36 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
     try {
       await authService.forgotPassword(email);
       setSuccess('Link reset password sudah dikirim ke email kamu.');
-    } catch (err: any) {
-      setError(err.response?.data?.message ?? 'Gagal memproses reset password.');
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg ?? 'Gagal memproses reset password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!resetToken) return;
+    if (newPassword.length < 8) {
+      setError('Password minimal 8 karakter.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Konfirmasi password tidak cocok.');
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      await authService.resetPassword(resetToken, newPassword);
+      setSuccess('Password berhasil diperbarui! Mengalihkan ke halaman masuk...');
+      setTimeout(() => navigate('/sign-in'), 2000);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg ?? 'Link reset tidak valid atau sudah kadaluwarsa.');
     } finally {
       setLoading(false);
     }
@@ -244,7 +278,7 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
             marginBottom: 6,
           }}
         >
-          Reset Password
+          {resetToken ? 'Buat Password Baru' : 'Reset Password'}
         </h2>
         <p
           style={{
@@ -257,7 +291,9 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
             marginBottom: 28,
           }}
         >
-          Enter the email address linked to your account and we'll send you a password reset link.
+          {resetToken
+            ? 'Masukkan password baru minimal 8 karakter untuk akun NutriGrow Anda.'
+            : "Enter the email address linked to your account and we'll send you a password reset link."}
         </p>
 
         {error && (
@@ -271,53 +307,112 @@ const RightPanel = ({ bp }: { bp: 'mobile' | 'tablet' | 'desktop' }) => {
           </div>
         )}
 
-        {/* Email Address */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 20 }}>
-          <label style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#334155' }}>
-            Email Address
-          </label>
-          <div
-            style={{
-              display: 'flex', alignItems: 'center', padding: '14px 12px',
-              borderRadius: 8, border: `1px solid ${emailTouched && !isEmailValid ? '#DC2626' : (emailFocused ? '#628141' : '#E2E8F0')}`,
-              background: '#FFF', gap: 10, transition: 'border-color 150ms ease',
-            }}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="17" height="14" viewBox="0 0 17 14" fill="none" style={{ flexShrink: 0 }}>
-              <path d="M1.66667 13.3333C1.20833 13.3333 0.815972 13.1701 0.489583 12.8438C0.163194 12.5174 0 12.125 0 11.6667V1.66667C0 1.20833 0.163194 0.815972 0.489583 0.489583C0.815972 0.163194 1.20833 0 1.66667 0H15C15.4583 0 15.8507 0.163194 16.1771 0.489583C16.5035 0.815972 16.6667 1.20833 16.6667 1.66667V11.6667C16.6667 12.125 16.5035 12.5174 16.1771 12.8438C15.8507 13.1701 15.4583 13.3333 15 13.3333H1.66667ZM8.33333 7.5L1.66667 3.33333V11.6667H15V3.33333L8.33333 7.5ZM8.33333 5.83333L15 1.66667H1.66667L8.33333 5.83333ZM1.66667 3.33333V1.66667V3.33333V11.6667V3.33333Z" fill="#94A3B8"/>
-            </svg>
-            <input
-              type="email" placeholder="you@example.com" value={email}
-              onChange={e => { setEmail(e.target.value); setEmailTouched(true); }}
-              onFocus={() => setEmailFocused(true)} onBlur={() => setEmailFocused(false)}
-              style={{ border: 'none', outline: 'none', background: 'transparent', flex: 1, fontFamily: 'Inter, sans-serif', fontSize: isMobile ? '13px' : '14px', color: '#0F172A', lineHeight: '20px' }}
-            />
-          </div>
-          {emailTouched && !isEmailValid && (
-            <span style={{ color: '#DC2626', fontSize: '12px', fontFamily: 'Inter, sans-serif', fontWeight: 500 }}>
-              Please enter a valid email address
-            </span>
-          )}
-        </div>
+        {resetToken ? (
+          <>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
+              <label style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#334155' }}>
+                Password Baru
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', padding: '14px 12px', borderRadius: 8, border: '1px solid #E2E8F0', background: '#FFF', gap: 10 }}>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  placeholder="Minimal 8 karakter"
+                  value={newPassword}
+                  onChange={e => setNewPassword(e.target.value)}
+                  style={{ border: 'none', outline: 'none', background: 'transparent', flex: 1, fontFamily: 'Inter, sans-serif', fontSize: isMobile ? '13px' : '14px', color: '#0F172A' }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword(p => !p)}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#64748B', fontWeight: 600 }}
+                >
+                  {showNewPassword ? 'Tutup' : 'Lihat'}
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 20 }}>
+              <label style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#334155' }}>
+                Konfirmasi Password Baru
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', padding: '14px 12px', borderRadius: 8, border: '1px solid #E2E8F0', background: '#FFF', gap: 10 }}>
+                <input
+                  type={showNewPassword ? 'text' : 'password'}
+                  placeholder="Ulangi password baru"
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  style={{ border: 'none', outline: 'none', background: 'transparent', flex: 1, fontFamily: 'Inter, sans-serif', fontSize: isMobile ? '13px' : '14px', color: '#0F172A' }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleResetPassword}
+              disabled={loading}
+              style={{
+                display: 'flex', padding: '14px 16px', justifyContent: 'center', alignItems: 'center',
+                width: '100%', borderRadius: 8, border: '1px solid rgba(0,0,0,0)',
+                background: '#628141', boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)',
+                cursor: loading ? 'not-allowed' : 'pointer', marginBottom: 20,
+                transition: 'background 150ms ease', opacity: loading ? 0.7 : 1
+              }}
+            >
+              <span style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#FFF' }}>
+                {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </span>
+            </button>
+          </>
+        ) : (
+          <>
+            {/* Email Address */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 20 }}>
+              <label style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#334155' }}>
+                Email Address
+              </label>
+              <div
+                style={{
+                  display: 'flex', alignItems: 'center', padding: '14px 12px',
+                  borderRadius: 8, border: `1px solid ${emailTouched && !isEmailValid ? '#DC2626' : (emailFocused ? '#628141' : '#E2E8F0')}`,
+                  background: '#FFF', gap: 10, transition: 'border-color 150ms ease',
+                }}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="17" height="14" viewBox="0 0 17 14" fill="none" style={{ flexShrink: 0 }}>
+                  <path d="M1.66667 13.3333C1.20833 13.3333 0.815972 13.1701 0.489583 12.8438C0.163194 12.5174 0 12.125 0 11.6667V1.66667C0 1.20833 0.163194 0.815972 0.489583 0.489583C0.815972 0.163194 1.20833 0 1.66667 0H15C15.4583 0 15.8507 0.163194 16.1771 0.489583C16.5035 0.815972 16.6667 1.20833 16.6667 1.66667V11.6667C16.6667 12.125 16.5035 12.5174 16.1771 12.8438C15.8507 13.1701 15.4583 13.3333 15 13.3333H1.66667ZM8.33333 7.5L1.66667 3.33333V11.6667H15V3.33333L8.33333 7.5ZM8.33333 5.83333L15 1.66667H1.66667L8.33333 5.83333ZM1.66667 3.33333V1.66667V3.33333V11.6667V3.33333Z" fill="#94A3B8"/>
+                </svg>
+                <input
+                  type="email" placeholder="you@example.com" value={email}
+                  onChange={e => { setEmail(e.target.value); setEmailTouched(true); }}
+                  onFocus={() => setEmailFocused(true)} onBlur={() => setEmailFocused(false)}
+                  style={{ border: 'none', outline: 'none', background: 'transparent', flex: 1, fontFamily: 'Inter, sans-serif', fontSize: isMobile ? '13px' : '14px', color: '#0F172A', lineHeight: '20px' }}
+                />
+              </div>
+              {emailTouched && !isEmailValid && (
+                <span style={{ color: '#DC2626', fontSize: '12px', fontFamily: 'Inter, sans-serif', fontWeight: 500 }}>
+                  Please enter a valid email address
+                </span>
+              )}
+            </div>
 
-        {/* Send Reset Link button */}
-        <button
-          onClick={handleForgotPassword}
-          disabled={loading}
-          style={{ 
-            display: 'flex', padding: '14px 16px', justifyContent: 'center', alignItems: 'center', 
-            width: '100%', borderRadius: 8, border: '1px solid rgba(0,0,0,0)', 
-            background: '#628141', boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)', 
-            cursor: loading ? 'not-allowed' : 'pointer', marginBottom: 20, 
-            transition: 'background 150ms ease', opacity: loading ? 0.7 : 1 
-          }}
-          onMouseEnter={e => { if(!loading) (e.currentTarget as HTMLElement).style.background = '#4d6633' }}
-          onMouseLeave={e => { if(!loading) (e.currentTarget as HTMLElement).style.background = '#628141' }}
-        >
-          <span style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#FFF' }}>
-            {loading ? 'Sending...' : 'Send Reset Link'}
-          </span>
-        </button>
+            {/* Send Reset Link button */}
+            <button
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={loading}
+              style={{
+                display: 'flex', padding: '14px 16px', justifyContent: 'center', alignItems: 'center',
+                width: '100%', borderRadius: 8, border: '1px solid rgba(0,0,0,0)',
+                background: '#628141', boxShadow: '0 1px 2px 0 rgba(0,0,0,0.05)',
+                cursor: loading ? 'not-allowed' : 'pointer', marginBottom: 20,
+                transition: 'background 150ms ease', opacity: loading ? 0.7 : 1
+              }}
+              onMouseEnter={e => { if(!loading) (e.currentTarget as HTMLElement).style.background = '#4d6633' }}
+              onMouseLeave={e => { if(!loading) (e.currentTarget as HTMLElement).style.background = '#628141' }}
+            >
+              <span style={{ fontFamily: 'Inter, sans-serif', fontWeight: 700, fontSize: isMobile ? '13px' : '14px', lineHeight: '20px', color: '#FFF' }}>
+                {loading ? 'Sending...' : 'Send Reset Link'}
+              </span>
+            </button>
+          </>
+        )}
 
         {/* Back to Sign In */}
         <button

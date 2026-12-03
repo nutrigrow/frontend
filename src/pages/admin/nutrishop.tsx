@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { 
   Search, Download, ChevronDown, ChevronUp,
   RefreshCw, X, Calendar, ShoppingCart,
@@ -6,7 +6,7 @@ import {
   ChevronLeft, ChevronRight 
 } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
-import { adminService, type ShopOrder } from "../../services/admin.service";
+import { adminService, type AdminQueryParams, type ShopOrder } from "../../services/admin.service";
 import { toast } from "sonner";
 
 type StatusShop = "Semua" | "Menunggu" | "Selesai" | "Dibatalkan";
@@ -77,6 +77,47 @@ function getPaginationPages(current: number, total: number): (number | "...")[] 
   return pages;
 }
 
+function ShopSortIcon({ field, sortField, sortAsc }: { field: "dateSort" | "total"; sortField: "dateSort" | "total"; sortAsc: boolean }) {
+  if (sortField !== field) return <ChevronDown size={12} className="text-gray-300" />;
+  return sortAsc ? <ChevronUp size={12} /> : <ChevronDown size={12} />;
+}
+
+function mapBackendOrder(o: ShopOrder): TransaksiShop {
+  const statusMapBack: Record<string, Exclude<StatusShop, "Semua">> = {
+    PENDING: "Menunggu",
+    SUCCESS: "Selesai",
+    FAILED: "Dibatalkan",
+    EXPIRED: "Dibatalkan",
+    REFUND: "Dibatalkan",
+  };
+
+  return {
+    id: `ORD-${String(o.id).padStart(3, "0")}`,
+    rawId: o.id,
+    shopId: o.midtransOrderId,
+    orderNumber: o.id,
+    user: o.user?.nama || "Pelanggan",
+    userPhone: o.alamat?.noTelepon || "-",
+    userEmail: o.user?.email || "-",
+    initials: getInitials(o.user?.nama || "Pelanggan"),
+    color: getAvatarColor(o.user?.nama || "Pelanggan"),
+    items: o.items.map(item => ({
+      name: item.produk?.namaProduk || "Produk",
+      qty: item.kuantitas,
+      price: item.hargaSatuan,
+    })),
+    alamat: o.alamat ? `${o.alamat.alamatLengkap}, Kel. ${o.alamat.kelurahan}, Kec. ${o.alamat.kecamatan}` : "-",
+    kota: o.alamat ? `${o.alamat.kota}, ${o.alamat.kodePos}` : "-",
+    biayaPengiriman: o.biayaPengiriman,
+    total: o.totalHarga,
+    status: statusMapBack[o.statusBayar] || "Menunggu",
+    createdAt: formatDatetimeID(o.tanggalTransaksi),
+    paidAt: o.paidAt ? formatDatetimeID(o.paidAt) : null,
+    metode: o.paymentType || "Midtrans Sandbox",
+    dateSort: o.tanggalTransaksi ? o.tanggalTransaksi.split("T")[0] : "",
+  };
+}
+
 // ── Edit Modal ─────────────────────────────────────────────────────────────
 function EditModal({ order, onSave, onClose }: { order: TransaksiShop; onSave: (status: string) => void; onClose: () => void; }) {
   const [status, setStatus] = useState<Exclude<StatusShop, "Semua">>(order.status);
@@ -94,7 +135,7 @@ function EditModal({ order, onSave, onClose }: { order: TransaksiShop; onSave: (
           </div>
           <div>
             <label className="block text-xs font-semibold text-gray-600 mb-1">Status Pembayaran</label>
-            <select value={status} onChange={e => setStatus(e.target.value as any)} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4a7c59] transition">
+            <select value={status} onChange={e => setStatus(e.target.value as Exclude<StatusShop, "Semua">)} className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#4a7c59] transition">
               <option value="Menunggu">Menunggu Pembayaran (PENDING)</option>
               <option value="Selesai">Selesai (SUCCESS)</option>
               <option value="Dibatalkan">Dibatalkan / Kadaluarsa (FAILED)</option>
@@ -195,10 +236,10 @@ export default function TransaksiNutriShop() {
   const [totalCount, setTotalCount] = useState(0);
   const ITEMS_PER_PAGE = 10;
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async (): Promise<boolean> => {
     setLoading(true);
     try {
-      const params: any = {
+      const params: AdminQueryParams = {
         search: search.trim() || undefined,
         page: currentPage,
         limit: ITEMS_PER_PAGE,
@@ -217,43 +258,6 @@ export default function TransaksiNutriShop() {
       if (dateTo) params.dateTo = dateTo;
 
       const res = await adminService.getShopOrders(params);
-      
-      const mapBackendOrder = (o: ShopOrder): TransaksiShop => {
-        const statusMapBack: Record<string, Exclude<StatusShop, "Semua">> = {
-          PENDING: "Menunggu",
-          SUCCESS: "Selesai",
-          FAILED: "Dibatalkan",
-          EXPIRED: "Dibatalkan",
-          REFUND: "Dibatalkan",
-        };
-
-        return {
-          id: `ORD-${String(o.id).padStart(3, "0")}`,
-          rawId: o.id,
-          shopId: o.midtransOrderId,
-          orderNumber: o.id,
-          user: o.user?.nama || "Pelanggan",
-          userPhone: o.alamat?.noTelepon || "-",
-          userEmail: o.user?.email || "-",
-          initials: getInitials(o.user?.nama || "Pelanggan"),
-          color: getAvatarColor(o.user?.nama || "Pelanggan"),
-          items: o.items.map(item => ({
-            name: item.produk?.namaProduk || "Produk",
-            qty: item.kuantitas,
-            price: item.hargaSatuan,
-          })),
-          alamat: o.alamat ? `${o.alamat.alamatLengkap}, Kel. ${o.alamat.kelurahan}, Kec. ${o.alamat.kecamatan}` : "-",
-          kota: o.alamat ? `${o.alamat.kota}, ${o.alamat.kodePos}` : "-",
-          biayaPengiriman: o.biayaPengiriman,
-          total: o.totalHarga,
-          status: statusMapBack[o.statusBayar] || "Menunggu",
-          createdAt: formatDatetimeID(o.tanggalTransaksi),
-          paidAt: o.paidAt ? formatDatetimeID(o.paidAt) : null,
-          metode: o.paymentType || "Midtrans Sandbox",
-          dateSort: o.tanggalTransaksi ? o.tanggalTransaksi.split("T")[0] : "",
-        };
-      };
-
       let mapped = res.orders.map(mapBackendOrder);
 
       // Apply client-side sorting based on active header selection
@@ -274,22 +278,19 @@ export default function TransaksiNutriShop() {
       });
       setTotalPages(res.pagination.totalPages);
       setTotalCount(res.pagination.total);
-
+      return true;
     } catch (error) {
       console.error("Failed to load shop orders", error);
       toast.error("Gagal memuat log transaksi NutriShop");
+      return false;
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchOrders();
   }, [search, filterStatus, sortField, sortAsc, dateFrom, dateTo, currentPage]);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [search, filterStatus, dateFrom, dateTo]);
+    void Promise.resolve().then(() => fetchOrders());
+  }, [fetchOrders]);
 
   async function handleSaveEdit(newStatusName: string) {
     if (!editTarget) return;
@@ -310,23 +311,19 @@ export default function TransaksiNutriShop() {
   }
 
   async function handleSyncMidtrans(order: TransaksiShop) {
-    try {
-      // In a real application, this pulls transaction status from Midtrans API directly.
-      toast.loading(`Menghubungi server Midtrans untuk #${order.id}...`);
-      setTimeout(() => {
-        toast.dismiss();
-        toast.success(`Status pembayaran #${order.id} sinkron dengan Midtrans!`);
-        fetchOrders();
-      }, 1000);
-    } catch (err) {
-      toast.error("Gagal sinkronisasi");
+    const toastId = toast.loading(`Memuat ulang status order #${order.id} dari server...`);
+    const ok = await fetchOrders();
+    if (ok) {
+      toast.success(`Data status order #${order.id} diperbarui dari server`, { id: toastId });
+    } else {
+      toast.dismiss(toastId);
     }
   }
 
   async function handleExport() {
     toast.loading("Menyiapkan data ekspor...");
     try {
-      const params: any = {
+      const params: AdminQueryParams = {
         search: search.trim() || undefined,
         page: 1,
         limit: 999999, // fetch all records that match the filters
@@ -345,43 +342,6 @@ export default function TransaksiNutriShop() {
       if (dateTo) params.dateTo = dateTo;
 
       const res = await adminService.getShopOrders(params);
-      
-      const mapBackendOrder = (o: ShopOrder): TransaksiShop => {
-        const statusMapBack: Record<string, Exclude<StatusShop, "Semua">> = {
-          PENDING: "Menunggu",
-          SUCCESS: "Selesai",
-          FAILED: "Dibatalkan",
-          EXPIRED: "Dibatalkan",
-          REFUND: "Dibatalkan",
-        };
-
-        return {
-          id: `ORD-${String(o.id).padStart(3, "0")}`,
-          rawId: o.id,
-          shopId: o.midtransOrderId,
-          orderNumber: o.id,
-          user: o.user?.nama || "Pelanggan",
-          userPhone: o.alamat?.noTelepon || "-",
-          userEmail: o.user?.email || "-",
-          initials: getInitials(o.user?.nama || "Pelanggan"),
-          color: getAvatarColor(o.user?.nama || "Pelanggan"),
-          items: o.items.map(item => ({
-            name: item.produk?.namaProduk || "Produk",
-            qty: item.kuantitas,
-            price: item.hargaSatuan,
-          })),
-          alamat: o.alamat ? `${o.alamat.alamatLengkap}, Kel. ${o.alamat.kelurahan}, Kec. ${o.alamat.kecamatan}` : "-",
-          kota: o.alamat ? `${o.alamat.kota}, ${o.alamat.kodePos}` : "-",
-          biayaPengiriman: o.biayaPengiriman,
-          total: o.totalHarga,
-          status: statusMapBack[o.statusBayar] || "Menunggu",
-          createdAt: formatDatetimeID(o.tanggalTransaksi),
-          paidAt: o.paidAt ? formatDatetimeID(o.paidAt) : null,
-          metode: o.paymentType || "Midtrans Sandbox",
-          dateSort: o.tanggalTransaksi ? o.tanggalTransaksi.split("T")[0] : "",
-        };
-      };
-
       let mapped = res.orders.map(mapBackendOrder);
 
       // Apply same sorting as active in UI
@@ -416,9 +376,6 @@ export default function TransaksiNutriShop() {
   function toggleSort(field: "dateSort" | "total") {
     if (sortField === field) setSortAsc(!sortAsc); else { setSortField(field); setSortAsc(false); }
   }
-
-  const SortIcon = ({ field }: { field: "dateSort" | "total" }) =>
-    sortField === field ? sortAsc ? <ChevronUp size={12} /> : <ChevronDown size={12} /> : <ChevronDown size={12} className="text-gray-300" />;
 
   return (
     <AdminLayout>
@@ -501,13 +458,13 @@ export default function TransaksiNutriShop() {
               <div className="relative w-full">
                 <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input className="w-full bg-gray-50 border border-gray-200 rounded-lg py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59] transition"
-                  placeholder="Cari pesanan, pelanggan, atau invoice..." value={search} onChange={e => setSearch(e.target.value)} />
+                  placeholder="Cari pesanan, pelanggan, atau invoice..." value={search} onChange={e => { setSearch(e.target.value); setCurrentPage(1); }} />
               </div>
               
               <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
                 {/* Status dropdown */}
                 <div className="relative flex-1 w-full sm:w-auto">
-                  <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as StatusShop)}
+                  <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value as StatusShop); setCurrentPage(1); }}
                     className="appearance-none border border-gray-200 rounded-lg px-3 py-2 pr-7 text-[13px] sm:text-sm text-gray-700 bg-white outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59] cursor-pointer w-full">
                     <option value="Semua">Semua Status</option>
                     {allStatuses.map(s => <option key={s} value={s}>{s}</option>)}
@@ -540,17 +497,17 @@ export default function TransaksiNutriShop() {
             <div className="flex items-center gap-3 px-4 pb-3 flex-wrap bg-gray-50/50 py-2 border-b border-gray-100">
               <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
                 <span className="text-xs text-gray-500 whitespace-nowrap">Dari</span>
-                <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                <input type="date" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setCurrentPage(1); }}
                   className="text-xs border-none bg-transparent focus:outline-none text-gray-700 font-medium" />
               </div>
               <span className="text-gray-400 text-sm">—</span>
               <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-lg px-3 py-1.5">
                 <span className="text-xs text-gray-500 whitespace-nowrap">Sampai</span>
-                <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                <input type="date" value={dateTo} onChange={e => { setDateTo(e.target.value); setCurrentPage(1); }}
                   className="text-xs border-none bg-transparent focus:outline-none text-gray-700 font-medium" />
               </div>
               {(dateFrom || dateTo) && (
-                <button onClick={() => { setDateFrom(""); setDateTo(""); }} className="text-xs text-red-500 hover:underline font-semibold ml-2">Reset</button>
+                <button onClick={() => { setDateFrom(""); setDateTo(""); setCurrentPage(1); }} className="text-xs text-red-500 hover:underline font-semibold ml-2">Reset</button>
               )}
             </div>
           )}
@@ -568,12 +525,12 @@ export default function TransaksiNutriShop() {
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pesanan</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pelanggan</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100/50" onClick={() => toggleSort("dateSort")}>
-                      <span className="flex items-center gap-1">Tanggal <SortIcon field="dateSort" /></span>
+                      <span className="flex items-center gap-1">Tanggal <ShopSortIcon field="dateSort" sortField={sortField} sortAsc={sortAsc} /></span>
                     </th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Pembayaran</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                     <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100/50" onClick={() => toggleSort("total")}>
-                      <span className="flex items-center gap-1">Total <SortIcon field="total" /></span>
+                      <span className="flex items-center gap-1">Total <ShopSortIcon field="total" sortField={sortField} sortAsc={sortAsc} /></span>
                     </th>
                     <th className="text-right px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Aksi</th>
                   </tr>

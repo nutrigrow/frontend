@@ -1948,7 +1948,7 @@ const RecentLogsSection = ({
 // ─── Log Entry Modal ──────────────────────────────────────────────────────────
 type LogEntryModalProps = {
   open: boolean; onClose: () => void; category: CategoryType
-  saveStatus: SaveStatus; onSave: () => void
+  saveStatus: SaveStatus; onSave: () => void; saving?: boolean
   mood: string; setMood: (v: string) => void
   fluid: string; setFluid: (v: string) => void
   sleep: string; setSleep: (v: string) => void
@@ -1965,7 +1965,7 @@ type LogEntryModalProps = {
 
 const LogEntryModal = (props: LogEntryModalProps) => {
   const {
-    open, onClose, category, saveStatus, onSave,
+    open, onClose, category, saveStatus, onSave, saving = false,
     mood, setMood, fluid, setFluid, sleep, setSleep, logDate, setLogDate,
     ttdTaken, setTtdTaken, isMenstruating, setIsMenstruating,
     supplementTaken, setSupplementTaken, momWeight, setMomWeight,
@@ -2151,8 +2151,12 @@ const LogEntryModal = (props: LogEntryModalProps) => {
               </div>
             </div>
             <div className="flex items-center gap-3 pt-1">
-              <button onClick={onSave} className="flex-1 h-[46px] rounded-full bg-[#4d7c0f] hover:bg-[#3f6212] transition-colors font-[Montserrat,sans-serif] font-black text-sm text-white tracking-widest shadow-md">
-                {isEditing ? 'PERBARUI CATATAN' : 'SIMPAN CATATAN'}
+              <button
+                onClick={onSave}
+                disabled={saving}
+                className="flex-1 h-[46px] rounded-full bg-[#4d7c0f] hover:bg-[#3f6212] transition-colors font-[Montserrat,sans-serif] font-black text-sm text-white tracking-widest shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {saving ? 'MENYIMPAN...' : (isEditing ? 'PERBARUI CATATAN' : 'SIMPAN CATATAN')}
               </button>
             </div>
           </div>
@@ -2283,6 +2287,57 @@ const Checkbox = ({ checked, onChange, label }: { checked: boolean; onChange: (v
   </label>
 )
 
+// ─── Extracted Static Subcomponents ─────────────────────────────────────────
+const CategoryTabs = ({
+  activeCategory,
+  onSelect,
+}: {
+  activeCategory: CategoryType
+  onSelect: (cat: CategoryType) => void
+}) => (
+  <div className="flex items-center gap-1 p-[4px] rounded-full relative" style={{ background: '#f5f5f4', border: '1px solid #e7e5e4', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)' }}>
+    {(['teenage', 'pregnant', 'breastfeeding'] as CategoryType[]).map(cat => (
+      <button
+        key={cat}
+        onClick={() => onSelect(cat)}
+        className="px-3 py-1.5 rounded-full text-xs font-semibold font-[Inter,sans-serif] relative transition-colors duration-200"
+        style={{
+          background: 'transparent',
+          color: activeCategory === cat ? '#65a30d' : '#78716c',
+          border: 'none',
+          cursor: 'pointer',
+        }}
+      >
+        <span className="relative z-10">{CATEGORY_META[cat].tab}</span>
+        {activeCategory === cat && (
+          <motion.span
+            layoutId="activeCategoryTab"
+            className="absolute inset-0 bg-white rounded-full shadow-sm"
+            style={{ zIndex: 0 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+          />
+        )}
+      </button>
+    ))}
+  </div>
+)
+
+const LogDataButton = ({
+  onClick,
+  fullWidth = false,
+}: {
+  onClick: () => void
+  fullWidth?: boolean
+}) => (
+  <button
+    onClick={onClick}
+    className={`flex items-center justify-center gap-2 bg-[#65a30d] hover:bg-[#4d7c0f] transition-colors text-white font-semibold text-sm px-5 py-2.5 rounded-full shadow-[0px_6px_12px_-2px_rgba(54,83,20,0.25)] font-[Inter,sans-serif] whitespace-nowrap ${fullWidth ? 'w-full' : ''}`}
+  >
+    <Plus size={13} />
+    Log Data
+  </button>
+)
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function HealthLog() {
   const bp = useBreakpoint()
@@ -2307,6 +2362,7 @@ export default function HealthLog() {
   const [logsLoading, setLogsLoading] = useState(true)
   const [todayLog, setTodayLog] = useState<ApiHealthLog | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [saveErrorMessage, setSaveErrorMessage] = useState('')
   const [editIndex, setEditIndex] = useState<number | null>(null)
@@ -2335,26 +2391,33 @@ export default function HealthLog() {
   const [sleepError, setSleepError] = useState<string | undefined>()
 
   useEffect(() => {
-    setLogsLoading(true)
-    healthLogService.getAllLogs()
-      .then(apiLogs => {
+    let cancelled = false
+    const loadLogs = async () => {
+      try {
+        const apiLogs = await healthLogService.getAllLogs()
+        if (cancelled) return
         // PERBAIKAN UTAMA: Selalu urutkan descending berdasarkan format ISO (YYYY-MM-DD)
         const sorted = [...apiLogs].sort((a, b) => b.date.localeCompare(a.date))
         setAllLogs(sorted)
-        
+
         const todayIso = getLocalISODate()
         const todayEntry = sorted.find(l => l.date === todayIso)
         setTodayLog(todayEntry ?? null)
-        
+
         if (sorted.length > 0) {
           const latestProfile = sorted[0].profile_type
           if (latestProfile === 'teen') setActiveCategory('teenage')
           else if (latestProfile === 'pregnant') setActiveCategory('pregnant')
           else if (latestProfile === 'breastfeeding') setActiveCategory('breastfeeding')
         }
-      })
-      .catch(() => { })
-      .finally(() => setLogsLoading(false))
+      } catch {
+        // biarkan list kosong saat gagal memuat
+      } finally {
+        if (!cancelled) setLogsLoading(false)
+      }
+    }
+    void loadLogs()
+    return () => { cancelled = true }
   }, [])
 
   const showNotice = (type: 'success' | 'error', text: string) => {
@@ -2443,7 +2506,9 @@ export default function HealthLog() {
       // Fallback to local date if Intl is unavailable
     }
     if (logDateObj > maxToday) {
-      alert("Tanggal catatan kesehatan tidak boleh di masa depan.")
+      setSaveErrorMessage('Tanggal catatan kesehatan tidak boleh di masa depan.')
+      setSaveStatus('error')
+      setTimeout(() => { setSaveStatus('idle'); setSaveErrorMessage('') }, 3500)
       return
     }
     const took = activeCategory === 'teenage' ? ttdTaken
@@ -2463,6 +2528,8 @@ export default function HealthLog() {
       is_edit: editIndex !== null,
     }
 
+    if (saving) return
+    setSaving(true)
     try {
       const saved = await healthLogService.createOrUpdate(payload)
       
@@ -2477,39 +2544,59 @@ export default function HealthLog() {
       }
       setSaveStatus('success')
       setTimeout(() => { setSaveStatus('idle'); setModalOpen(false); setEditIndex(null) }, 2000)
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Gagal menyimpan!'
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal menyimpan!'
       setSaveErrorMessage(msg)
       setSaveStatus('error')
       setTimeout(() => {
         setSaveStatus('idle')
         setSaveErrorMessage('')
       }, 3500)
+    } finally {
+      setSaving(false)
     }
   }
 
   const handleEdit = (index: number) => {
     const row = activeCategoryRows[index]
+    const raw = activeCategoryLogs[index]
     if (!row) return
-    
-    const moodOpt = MOOD_OPTIONS.find(m => m.label.toLowerCase() === row.mood.toLowerCase())
-    setMood(moodOpt?.value ?? 'biasa')
-    setFluid(row.fluid.replace(' Gelas', '').trim())
-    setSleep(row.sleep.replace(' jam', '').replace('h', '').trim())
-    try {
-      const parts = row.date.split(' ')
-      const monthMap: Record<string, string> = { Januari: '01', Februari: '02', Maret: '03', April: '04', Mei: '05', Juni: '06', Juli: '07', Agustus: '08', September: '09', Oktober: '10', November: '11', Desember: '12' }
-      const d = parts[0].padStart(2, '0')
-      const m = monthMap[parts[1]] ?? '01'
-      const y = parts[2]
-      setLogDate(`${d}/${m}/${y}`)
-    } catch { setLogDate(todayStr) }
-    if (activeCategory === 'teenage') setTtdTaken(row.supplement.startsWith('✓'))
-    else if (activeCategory === 'pregnant') setSupplementTaken(row.supplement.startsWith('✓'))
-    else setSupplementBfTaken(row.supplement.startsWith('✓'))
-    if (activeCategory === 'teenage') setIsMenstruating(row.specific === 'Sedang Haid')
-    else if (activeCategory === 'pregnant') setMomWeight(row.specific.replace('BB: ', '').replace(' Kg', '').trim())
-    else setNursingCount(row.specific.replace('Pumping: ', '').replace(' Sesi', '').trim())
+
+    if (raw) {
+      const moodByInt: Record<number, string> = { 5: 'senang', 4: 'baik', 3: 'biasa', 2: 'lelah', 1: 'sedih' }
+      setMood(moodByInt[raw.mood] ?? 'biasa')
+      setFluid(String(raw.water_glasses ?? ''))
+      setSleep(String(raw.sleep_hours ?? ''))
+      const isoPart = raw.date.split('T')[0]
+      const [y, m, d] = isoPart.split('-')
+      if (y && m && d) {
+        setLogDate(`${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`)
+      } else {
+        setLogDate(todayStr)
+      }
+      if (activeCategory === 'teenage') {
+        setTtdTaken(Boolean(raw.took_supplement))
+        setIsMenstruating(Boolean(raw.is_menstruating))
+      } else if (activeCategory === 'pregnant') {
+        setSupplementTaken(Boolean(raw.took_supplement))
+        setMomWeight(raw.weight_kg != null ? String(raw.weight_kg) : '')
+      } else {
+        setSupplementBfTaken(Boolean(raw.took_supplement))
+        setNursingCount(raw.breastfeeding_count != null ? String(raw.breastfeeding_count) : '')
+      }
+    } else {
+      const moodOpt = MOOD_OPTIONS.find(m => m.label.toLowerCase() === row.mood.toLowerCase())
+      setMood(moodOpt?.value ?? 'biasa')
+      setFluid(row.fluid.replace(' Gelas', '').trim())
+      setSleep(row.sleep.replace(' jam', '').replace('h', '').trim())
+      setLogDate(todayStr)
+      if (activeCategory === 'teenage') setTtdTaken(row.supplement.startsWith('✓'))
+      else if (activeCategory === 'pregnant') setSupplementTaken(row.supplement.startsWith('✓'))
+      else setSupplementBfTaken(row.supplement.startsWith('✓'))
+      if (activeCategory === 'teenage') setIsMenstruating(row.specific === 'Sedang Haid')
+      else if (activeCategory === 'pregnant') setMomWeight(row.specific.replace('BB: ', '').replace(' Kg', '').trim())
+      else setNursingCount(row.specific.replace('Pumping: ', '').replace(' Sesi', '').trim())
+    }
     setFluidError(undefined); setSleepError(undefined)
     setSaveStatus('idle'); setEditIndex(index); setModalOpen(true)
   }
@@ -2528,15 +2615,18 @@ export default function HealthLog() {
     setDeleting(true)
     try {
       await healthLogService.deleteLog(id)
-      
-      setAllLogs(prev => prev.filter(l => l.id !== id))
-      
+
+      const remainingLogs = allLogs.filter(l => l.id !== id)
+      setAllLogs(remainingLogs)
+
       if (editIndex === index) setEditIndex(null)
       else if (editIndex !== null && index < editIndex) setEditIndex(editIndex - 1)
-      setTodayLog(prev => (prev && prev.id === id ? null : prev))
+      const todayIso = getLocalISODate()
+      setTodayLog(remainingLogs.find(l => l.date === todayIso) ?? null)
       showNotice('success', 'Catatan berhasil dihapus.')
-    } catch (err: any) {
-      showNotice('error', err?.response?.data?.message || 'Gagal menghapus catatan. Silakan coba lagi.')
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      showNotice('error', msg || 'Gagal menghapus catatan. Silakan coba lagi.')
     } finally {
       setDeleting(false)
       setDeleteIndex(null)
@@ -2555,42 +2645,6 @@ export default function HealthLog() {
   const isMobile = bp === 'mobile'
   const isTablet = bp === 'tablet'
   const meta = CATEGORY_META[activeCategory]
-
-  const CategoryTabs = () => (
-    <div className="flex items-center gap-1 p-[4px] rounded-full relative" style={{ background: '#f5f5f4', border: '1px solid #e7e5e4', boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.05)' }}>
-      {(['teenage', 'pregnant', 'breastfeeding'] as CategoryType[]).map(cat => (
-        <button
-          key={cat}
-          onClick={() => handleCategoryChange(cat)}
-          className="px-3 py-1.5 rounded-full text-xs font-semibold font-[Inter,sans-serif] relative transition-colors duration-200"
-          style={{
-            background: 'transparent',
-            color: activeCategory === cat ? '#65a30d' : '#78716c',
-            border: 'none',
-            cursor: 'pointer',
-          }}
-        >
-          <span className="relative z-10">{CATEGORY_META[cat].tab}</span>
-          {activeCategory === cat && (
-            <motion.span
-              layoutId="activeCategoryTab"
-              className="absolute inset-0 bg-white rounded-full shadow-sm"
-              style={{ zIndex: 0 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-            />
-          )}
-        </button>
-      ))}
-    </div>
-  )
-
-  const LogDataButton = ({ fullWidth = false }: { fullWidth?: boolean }) => (
-    <button onClick={handleOpenModal}
-      className={`flex items-center justify-center gap-2 bg-[#65a30d] hover:bg-[#4d7c0f] transition-colors text-white font-semibold text-sm px-5 py-2.5 rounded-full shadow-[0px_6px_12px_-2px_rgba(54,83,20,0.25)] font-[Inter,sans-serif] whitespace-nowrap ${fullWidth ? 'w-full' : ''}`}>
-      <Plus size={13} />
-      Log Data
-    </button>
-  )
 
   return (
     <div className="w-full bg-[#f8f8f6] font-[Montserrat,sans-serif]">
@@ -2618,7 +2672,7 @@ export default function HealthLog() {
                 </button>
               ))}
             </div>
-            <LogDataButton fullWidth />
+            <LogDataButton onClick={handleOpenModal} fullWidth />
           </div>
         ) : isTablet ? (
           <div className="flex items-start justify-between gap-4 mb-5">
@@ -2629,7 +2683,10 @@ export default function HealthLog() {
                 <span className="text-sm text-[#78716c] font-[Inter,sans-serif]">• Pantau jurnal kesehatanmu.</span>
               </div>
             </div>
-            <div className="flex flex-col items-end gap-2 flex-shrink-0"><CategoryTabs /><LogDataButton /></div>
+            <div className="flex flex-col items-end gap-2 flex-shrink-0">
+              <CategoryTabs activeCategory={activeCategory} onSelect={handleCategoryChange} />
+              <LogDataButton onClick={handleOpenModal} />
+            </div>
           </div>
         ) : (
           <div className="flex w-full items-center justify-between gap-4 mb-6">
@@ -2640,7 +2697,10 @@ export default function HealthLog() {
                 <span className="text-sm text-[#78716c] font-[Inter,sans-serif]">• Pantau jurnal kesehatanmu.</span>
               </div>
             </div>
-            <div className="flex items-center gap-3 flex-nowrap flex-shrink-0"><CategoryTabs /><LogDataButton /></div>
+            <div className="flex items-center gap-3 flex-nowrap flex-shrink-0">
+              <CategoryTabs activeCategory={activeCategory} onSelect={handleCategoryChange} />
+              <LogDataButton onClick={handleOpenModal} />
+            </div>
           </div>
         )}
 
@@ -2745,6 +2805,7 @@ export default function HealthLog() {
         onClose={() => { setModalOpen(false); setEditIndex(null) }}
         category={activeCategory}
         saveStatus={saveStatus}
+        saving={saving}
         errorMessage={saveErrorMessage}
         onSave={validateAndSave}
         mood={mood} setMood={setMood}

@@ -17,6 +17,7 @@ import {
   transformBmiChartData,
   transformPercentileToMeasurements,
   transformToSubChartData,
+  type ApiChild,
   type ApiGrowthSummary,
 } from '../services/children.service'
 
@@ -40,7 +41,7 @@ type SaveStatus = 'idle' | 'success' | 'error'
 // ─── Chart Data ───────────────────────────────────────────────────────────────
 type Measurement = {
   id: number;
-  date: string; age: string; height: string; weight: string; heightPct: string; weightPct: string
+  date: string; rawDate?: string; age: string; height: string; weight: string; heightPct: string; weightPct: string
   medianHeight?: string
   medianWeight?: string
   risikoStuntingMl: string | null
@@ -113,8 +114,15 @@ const IconEdit = () => (
 )
 
 // ─── Custom Chart Dot ─────────────────────────────────────────────────────────
-const makeLineDot = (data: any[], _label: string) => (props: any) => {
+interface LineDotProps {
+  cx?: number
+  cy?: number
+  index?: number
+}
+
+const makeLineDot = (data: unknown[], _label: string) => (props: LineDotProps) => {
   const { cx, cy, index } = props
+  if (cx == null || cy == null || index == null) return <g key={`dot-empty-${index ?? 'x'}`} />
   if (index !== data.length - 1) {
     return <circle key={`dot-sm-${index}`} cx={cx} cy={cy} r={3.5} fill="#3f6212" stroke="white" strokeWidth={1.5} />
   }
@@ -122,32 +130,43 @@ const makeLineDot = (data: any[], _label: string) => (props: any) => {
 }
 
 // ─── Custom Tooltips ──────────────────────────────────────────────────────────
-const BmiTooltip = ({ active, payload, label }: any) => {
+interface TooltipEntry {
+  dataKey?: string
+  value?: number
+  payload?: { sd2neg?: number; sd2pos?: number }
+}
+
+interface ChartTooltipProps {
+  active?: boolean
+  payload?: TooltipEntry[]
+  label?: string
+  unit?: string
+  childName?: string
+}
+
+const BmiTooltip = ({ active, payload, label }: ChartTooltipProps) => {
   if (!active || !payload || !payload.length) return null
-  
-  // Extract data from payload
-  // payload[0] might be areaBase, payload[1] might be areaBand, 
-  // payload[2] might be p50, payload[3] might be child
-  const child = payload.find((p: any) => p.dataKey === 'child')
-  const p50 = payload.find((p: any) => p.dataKey === 'p50')
-  const sd2neg = payload[0]?.payload?.sd2neg // Using raw payload from any item
+
+  const child = payload.find((p) => p.dataKey === 'child')
+  const p50 = payload.find((p) => p.dataKey === 'p50')
+  const sd2neg = payload[0]?.payload?.sd2neg
   const sd2pos = payload[0]?.payload?.sd2pos
 
   return (
     <div className="bg-slate-900 text-white rounded-lg px-3 py-2 shadow-xl border border-slate-700 text-xs font-[Montserrat,sans-serif] min-w-[140px]">
       <p className="font-bold text-slate-300 mb-1 text-[11px] uppercase tracking-wider">{label}</p>
       <div className="space-y-1">
-        {child && (
+        {child && child.value !== undefined && (
           <p className="font-bold text-[#86efac] text-[11px]">
             BMI: <span className="text-white">{child.value.toFixed(1)}</span>
           </p>
         )}
-        {p50 && (
+        {p50 && p50.value !== undefined && (
           <p className="font-semibold text-slate-400 text-[10px]">
             Median: <span className="text-slate-200">{p50.value.toFixed(1)}</span>
           </p>
         )}
-        {sd2neg && sd2pos && (
+        {sd2neg != null && sd2pos != null && (
           <p className="font-semibold text-slate-400 text-[10px]">
             WHO Range: <span className="text-slate-200">{sd2neg.toFixed(1)} - {sd2pos.toFixed(1)}</span>
           </p>
@@ -157,9 +176,9 @@ const BmiTooltip = ({ active, payload, label }: any) => {
   )
 }
 
-const ChildTooltip = ({ active, payload, label, unit, childName }: any) => {
+const ChildTooltip = ({ active, payload, label, unit, childName }: ChartTooltipProps) => {
   if (!active || !payload || !payload.length) return null
-  const child = payload.find((p: any) => p.dataKey === 'child')
+  const child = payload.find((p) => p.dataKey === 'child')
   if (!child) return null
   return (
     <div className="bg-slate-900 text-white rounded-lg px-3 py-2 shadow-xl border border-slate-700 text-xs font-[Montserrat,sans-serif]">
@@ -336,6 +355,39 @@ const validateInputs = (height: string, weight: string, date: string) => {
   return errors
 }
 
+const ChildSelectDropdown = ({
+  children,
+  selectedChildId,
+  onSelectChild,
+}: {
+  children: { id: number; namaDepan: string; namaAkhir: string | null }[]
+  selectedChildId: number | null
+  onSelectChild: (id: number) => void
+}) => (
+  <div className="flex flex-col gap-1 w-full">
+    <label className="pl-1 text-slate-500 font-bold text-[11px] uppercase tracking-[0.6px] leading-4 font-[Montserrat,sans-serif]">Pilih Anak</label>
+    <div className="relative w-full">
+      <select
+        value={selectedChildId ?? ''}
+        onChange={e => { if (e.target.value) onSelectChild(Number(e.target.value)) }}
+        className="h-[54px] px-4 w-full font-bold text-lg text-slate-700 outline-none cursor-pointer font-[Montserrat,sans-serif] appearance-none"
+        style={{ borderRadius: '8px', border: '1px solid #E2E8F0', background: 'rgba(63, 98, 18, 0.10)' }}
+      >
+        {!selectedChildId && <option value="" disabled>Pilih Anak</option>}
+        {children.map(ch => (
+          <option key={ch.id} value={ch.id}>
+            {ch.namaDepan}{ch.namaAkhir ? ' ' + ch.namaAkhir : ''}
+          </option>
+        ))}
+      </select>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
+        style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </div>
+  </div>
+)
+
 // ─── Section 1: Log New Growth ────────────────────────────────────────────────
 const LogNewGrowthSection = ({
   bp, heightVal, setHeightVal, weightVal, setWeightVal, dateVal, setDateVal,
@@ -359,31 +411,6 @@ const LogNewGrowthSection = ({
 
   const isEditing = editIndex !== null
 
-  const ChildSelectDropdown = () => (
-    <div className="flex flex-col gap-1 w-full">
-      <label className="pl-1 text-slate-500 font-bold text-[11px] uppercase tracking-[0.6px] leading-4 font-[Montserrat,sans-serif]">Pilih Anak</label>
-      <div className="relative w-full">
-        <select
-          value={selectedChildId ?? ''}
-          onChange={e => { if (e.target.value) onSelectChild(Number(e.target.value)) }}
-          className="h-[54px] px-4 w-full font-bold text-lg text-slate-700 outline-none cursor-pointer font-[Montserrat,sans-serif] appearance-none"
-          style={{ borderRadius: '8px', border: '1px solid #E2E8F0', background: 'rgba(63, 98, 18, 0.10)' }}
-        >
-          {!selectedChildId && <option value="" disabled>Pilih Anak</option>}
-          {children.map(ch => (
-            <option key={ch.id} value={ch.id}>
-              {ch.namaDepan}{ch.namaAkhir ? ' ' + ch.namaAkhir : ''}
-            </option>
-          ))}
-        </select>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-          style={{ position: 'absolute', right: 14, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}>
-          <path d="M6 9l6 6 6-6" />
-        </svg>
-      </div>
-    </div>
-  )
-
   const titleLabel = isEditing ? 'Perbarui Data Pengukuran' : 'Catat Pertumbuhan Baru'
   const saveLabel  = isEditing ? 'Perbarui' : 'Simpan'
 
@@ -405,7 +432,7 @@ const LogNewGrowthSection = ({
           <p className="font-[Montserrat,sans-serif] font-normal text-sm text-slate-600 leading-[22px] m-0">
             Pemantauan rutin membantu mencegah stunting secara dini.
           </p>
-          <ChildSelectDropdown />
+          <ChildSelectDropdown children={children} selectedChildId={selectedChildId} onSelectChild={onSelectChild} />
           <div className="grid grid-cols-2 gap-3">
             <InputField label="Tinggi Badan (cm)" value={heightVal} onChange={setHeightVal} placeholder="0.0" error={heightError} />
             <InputField label="Berat Badan (kg)" value={weightVal} onChange={setWeightVal} placeholder="0.0" error={weightError} />
@@ -439,15 +466,15 @@ const LogNewGrowthSection = ({
               <p className="font-[Montserrat,sans-serif] font-normal text-sm text-slate-600 leading-[22px] m-0 max-w-lg">
                 Pemantauan rutin membantu mencegah stunting secara dini.
               </p>
-              <ChildSelectDropdown />
+              <ChildSelectDropdown children={children} selectedChildId={selectedChildId} onSelectChild={onSelectChild} />
             </div>
             <div className="flex flex-row items-start gap-3 w-full">
               <div className="flex-1 min-w-0"><InputField label="Tinggi Badan (cm)" value={heightVal} onChange={setHeightVal} placeholder="0.0" error={heightError} /></div>
               <div className="flex-1 min-w-0"><InputField label="Berat Badan (kg)" value={weightVal} onChange={setWeightVal} placeholder="0.0" error={weightError} /></div>
-              <div className="flex-[1.4] min-w-0"><DateInputField label="Date of Measurement" value={dateVal} onChange={setDateVal} error={dateError} /></div>
+              <div className="flex-[1.4] min-w-0"><DateInputField label="Tanggal Pengukuran" value={dateVal} onChange={setDateVal} error={dateError} /></div>
             </div>
             <button onClick={onSave} disabled={saving} className={`flex items-center justify-center bg-[#628141] hover:bg-[#3f6212] transition-colors duration-150 border-none rounded-lg shadow-lg h-[54px] w-full font-[Montserrat,sans-serif] font-black text-base text-white cursor-pointer ${saving ? 'opacity-70 cursor-not-allowed' : ''}`}>
-              {saving ? 'Saving...' : saveLabel}
+              {saving ? 'Menyimpan...' : saveLabel}
             </button>
           </>
         ) : (
@@ -465,7 +492,7 @@ const LogNewGrowthSection = ({
               <p className="font-[Montserrat,sans-serif] font-normal text-sm text-slate-600 leading-[22px] m-0">
                 Pemantauan rutin membantu mencegah stunting secara dini.
               </p>
-              <div className="mt-3"><ChildSelectDropdown /></div>
+              <div className="mt-3"><ChildSelectDropdown children={children} selectedChildId={selectedChildId} onSelectChild={onSelectChild} /></div>
             </div>
             <div className="flex flex-col gap-3 flex-1 min-w-0 mt-5">
               <div className="grid grid-cols-3 gap-4 w-full">
@@ -608,6 +635,24 @@ const STUNTING_CONFIG: Record<StuntingCategory, {
   },
 }
 
+const StuntingSectionBlock = ({
+  title, items, color,
+}: { title: string; items: string[]; color: string }) => (
+  <div className="flex flex-col gap-2">
+    <span className="font-[Montserrat,sans-serif] font-bold text-[11px] uppercase tracking-[0.8px] text-slate-900">
+      {title}
+    </span>
+    <ul className="flex flex-col gap-2 m-0 pl-0 list-none">
+      {items.map((item, i) => (
+        <li key={i} className="flex items-start gap-2.5">
+          <span className="flex-shrink-0 mt-1.5 w-2 h-2 rounded-full" style={{ background: color, opacity: 0.8 }} />
+          <span className="font-[Montserrat,sans-serif] font-normal text-sm text-slate-900 leading-[22px]">{item}</span>
+        </li>
+      ))}
+    </ul>
+  </div>
+)
+
 // ─── Stunting Insight Modal ───────────────────────────────────────────────────
 const StuntingInsightModal = ({
   open, onClose, summary, aiLabel,
@@ -627,26 +672,6 @@ const StuntingInsightModal = ({
   const labelText = summary?.ai_assessment?.risk_label || config.label
   const warnings = summary?.ai_assessment?.keyword_warnings || []
   const anthro = summary?.child_info?.latest_anthropometry
-
-  const SectionBlock = ({
-    title, items, color,
-  }: { title: string; items: string[]; color: string }) => (
-    <div className="flex flex-col gap-2">
-      <span 
-        className="font-[Montserrat,sans-serif] font-bold text-[11px] uppercase tracking-[0.8px] text-slate-900"
-      >
-        {title}
-      </span>
-      <ul className="flex flex-col gap-2 m-0 pl-0 list-none">
-        {items.map((item, i) => (
-          <li key={i} className="flex items-start gap-2.5">
-            <span className="flex-shrink-0 mt-1.5 w-2 h-2 rounded-full" style={{ background: color, opacity: 0.8 }} />
-            <span className="font-[Montserrat,sans-serif] font-normal text-sm text-slate-900 leading-[22px]">{item}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
 
   return (
     <div
@@ -717,19 +742,19 @@ const StuntingInsightModal = ({
             </div>
           )}
 
-          <SectionBlock
+          <StuntingSectionBlock
             title="🔍 Mengapa kategori ini?"
             items={config.insights.reason}
             color={config.badgeText}
           />
           <div className="border-t border-slate-100" />
-          <SectionBlock
+          <StuntingSectionBlock
             title="⚡ Dampak jika tidak ditangani"
             items={config.insights.impact}
             color={config.badgeText}
           />
           <div className="border-t border-slate-100" />
-          <SectionBlock
+          <StuntingSectionBlock
             title="🛡️ Langkah preventif"
             items={config.insights.prevention}
             color={config.badgeText}
@@ -984,7 +1009,7 @@ const BmiChart = ({
     const areaData = data.map(d => ({
       ...d,
       areaBase: d.sd2neg ?? 10,
-      areaBand: (d.sd2pos ?? 10) - (d.sd2neg ?? 10)
+      areaBand: d.sd2pos != null && d.sd2neg != null ? Math.max(0, d.sd2pos - d.sd2neg) : 0,
     }))
 
     return (
@@ -999,7 +1024,7 @@ const BmiChart = ({
           <Area type="monotone" dataKey="areaBand" stackId="band" fill="rgba(98,129,65,0.15)" stroke="none" dot={false} activeDot={false} />
           {/* Reference Lines */}
           <Line type="monotone" dataKey="p50" stroke="#94a3b8" strokeDasharray="5 5" strokeWidth={2} dot={false} activeDot={false} />
-          <Line type="monotone" dataKey="child" stroke="#3f6212" strokeWidth={3} dot={dotFn as any} activeDot={{ r: 6, fill: '#3f6212', stroke: 'white', strokeWidth: 2 }} />
+          <Line type="monotone" dataKey="child" stroke="#3f6212" strokeWidth={3} dot={dotFn} activeDot={{ r: 6, fill: '#3f6212', stroke: 'white', strokeWidth: 2 }} />
         </ComposedChart>
       </ResponsiveContainer>
     )
@@ -1037,7 +1062,7 @@ const GrowthChartSection = ({
 )
 
 // ─── Section 4: Sub-charts ────────────────────────────────────────────────────
-const SmallChart = ({ title, data, lastLabel, bp, unit, childName }: { title: string; data: any[]; lastLabel: string; bp: 'mobile' | 'tablet' | 'desktop'; unit: string; childName: string }) => {
+const SmallChart = ({ title, data, lastLabel, bp, unit, childName }: { title: string; data: { age: string; child: number; median?: number }[]; lastLabel: string; bp: 'mobile' | 'tablet' | 'desktop'; unit: string; childName: string }) => {
   const [modalOpen, setModalOpen] = useState(false)
   const dotFn = makeLineDot(data, lastLabel)
   const isMobile = bp === 'mobile'
@@ -1053,7 +1078,7 @@ const SmallChart = ({ title, data, lastLabel, bp, unit, childName }: { title: st
         <YAxis tick={{ fontFamily: 'Montserrat, sans-serif', fontWeight: 600, fontSize: 10, fill: '#cbd5e1' }} axisLine={false} tickLine={false} />
         <Tooltip content={<ChildTooltip unit={unit} childName={childName} />} cursor={{ stroke: '#628141', strokeWidth: 1, strokeDasharray: '4 4' }} />
         <Line type="monotone" dataKey="median" stroke="#cbd5e1" strokeDasharray="4 4" strokeWidth={1.5} dot={false} activeDot={false} />
-        <Line type="monotone" dataKey="child" stroke="#3f6212" strokeWidth={2.5} dot={dotFn as any} activeDot={{ r: 5, fill: '#3f6212', stroke: 'white', strokeWidth: 2 }} />
+        <Line type="monotone" dataKey="child" stroke="#3f6212" strokeWidth={2.5} dot={dotFn} activeDot={{ r: 5, fill: '#3f6212', stroke: 'white', strokeWidth: 2 }} />
       </ComposedChart>
     </ResponsiveContainer>
   )
@@ -1266,7 +1291,7 @@ const AddChildModal = ({
 }: {
   open: boolean
   onClose: () => void
-  onSaved: (child: { id: number; namaDepan: string; namaAkhir: string | null }) => void
+  onSaved: (child: ApiChild) => void
 }) => {
   const [namaDepan, setNamaDepan] = useState('')
   const [namaAkhir, setNamaAkhir] = useState('')
@@ -1296,7 +1321,14 @@ const AddChildModal = ({
   }
 
   useEffect(() => {
-    if (!open) { setNamaDepan(''); setNamaAkhir(''); setTgl(''); setJk('LAKI_LAKI'); setErr('') }
+    if (!open) {
+      let cancelled = false
+      void Promise.resolve().then(() => {
+        if (cancelled) return
+        setNamaDepan(''); setNamaAkhir(''); setTgl(''); setJk('LAKI_LAKI'); setErr('')
+      })
+      return () => { cancelled = true }
+    }
   }, [open])
 
   if (!open) return null
@@ -1392,29 +1424,37 @@ const GrowthTracker = () => {
   useEffect(() => {
     if (!selectedChildId) return
     let cancelled = false
-    setChartsLoading(true)
 
-    Promise.all([
-      childrenService.getLatestGrowth(selectedChildId),
-      childrenService.getBmiChart(selectedChildId),
-      childrenService.getPercentile(selectedChildId),
-      childrenService.getGrowthSummary(selectedChildId).catch(() => null),
-    ]).then(([latest, bmi, percentile, summary]) => {
-      if (cancelled) return
-      if (latest) {
-        setLatestHeight(parseFloat(String(latest.tinggiBadan)).toFixed(1))
-        setLatestWeight(parseFloat(String(latest.beratBadan)).toFixed(1))
-        const d = new Date(latest.tanggalCatat)
-        setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`)
-      } else {
-        setLatestHeight('—'); setLatestWeight('—'); setLastUpdated('Data belum tersedia')
+    const loadCharts = async () => {
+      setChartsLoading(true)
+      try {
+        const [latest, bmi, percentile, summary] = await Promise.all([
+          childrenService.getLatestGrowth(selectedChildId),
+          childrenService.getBmiChart(selectedChildId),
+          childrenService.getPercentile(selectedChildId),
+          childrenService.getGrowthSummary(selectedChildId).catch(() => null),
+        ])
+        if (cancelled) return
+        if (latest) {
+          setLatestHeight(parseFloat(String(latest.tinggiBadan)).toFixed(1))
+          setLatestWeight(parseFloat(String(latest.beratBadan)).toFixed(1))
+          const d = new Date(latest.tanggalCatat)
+          setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`)
+        } else {
+          setLatestHeight('—'); setLatestWeight('—'); setLastUpdated('Data belum tersedia')
+        }
+        setBmiData(transformBmiChartData(bmi))
+        setHeightData(transformToSubChartData(percentile, 'height'))
+        setWeightData(transformToSubChartData(percentile, 'weight'))
+        setMeasurements(transformPercentileToMeasurements(percentile))
+        setGrowthSummary(summary)
+      } catch {
+        // ignore chart load error
+      } finally {
+        if (!cancelled) setChartsLoading(false)
       }
-      setBmiData(transformBmiChartData(bmi))
-      setHeightData(transformToSubChartData(percentile, 'height'))
-      setWeightData(transformToSubChartData(percentile, 'weight'))
-      setMeasurements(transformPercentileToMeasurements(percentile))
-      setGrowthSummary(summary)
-    }).catch(() => {}).finally(() => { if (!cancelled) setChartsLoading(false) })
+    }
+    void loadCharts()
 
     return () => { cancelled = true }
   }, [selectedChildId])
@@ -1426,6 +1466,13 @@ const GrowthTracker = () => {
     const row = measurements[index]
     setHeightVal(row.height.replace(' cm', ''))
     setWeightVal(row.weight.replace(' kg', ''))
+    if (row.rawDate) {
+      const wibIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(row.rawDate))
+      const [y, m, d] = wibIso.split('-')
+      if (y && m && d) {
+        setDateVal(`${d}/${m}/${y}`)
+      }
+    }
     setHeightError(undefined); setWeightError(undefined); setDateError(undefined)
     setEditIndex(index); setSaveStatus('idle')
     setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50)
@@ -1453,7 +1500,7 @@ const GrowthTracker = () => {
           setLatestHeight((Number(latest.tinggiBadan) || 0).toFixed(1))
           setLatestWeight((Number(latest.beratBadan) || 0).toFixed(1))
           const d = new Date(latest.tanggalCatat)
-          setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`)
+          setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`)
         } else {
           setLatestHeight('—'); setLatestWeight('—'); setLastUpdated('Data belum tersedia')
         }
@@ -1512,7 +1559,7 @@ const GrowthTracker = () => {
         setLatestHeight((Number(latest.tinggiBadan) || 0).toFixed(1))
         setLatestWeight((Number(latest.beratBadan) || 0).toFixed(1))
         const d = new Date(latest.tanggalCatat)
-        setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`)
+        setLastUpdated(`Diperbarui ${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`)
       }
       setBmiData(transformBmiChartData(bmi))
       setHeightData(transformToSubChartData(percentile, 'height'))
@@ -1523,8 +1570,8 @@ const GrowthTracker = () => {
       setSaveStatus('success')
       setTimeout(() => setSaveStatus('idle'), 2500)
       handleCancelEdit()
-    } catch (err: any) {
-      const msg = err.response?.data?.message || 'Gagal menyimpan data!'
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || 'Gagal menyimpan data!'
       if (msg.includes('sudah tercatat') || msg.includes('sudah ada') || msg.includes('tercatat')) {
         setSaveErrorMessage('Anda sudah memasukkan entry untuk hari ini.')
       } else {
@@ -1674,7 +1721,7 @@ const GrowthTracker = () => {
           open={showAddChild}
           onClose={() => setShowAddChild(false)}
           onSaved={(child) => {
-            setChildren(prev => [...prev, child as any])
+            setChildren(prev => [...prev, child])
             setSelectedChildId(child.id)
           }}
         />

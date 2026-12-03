@@ -1,4 +1,3 @@
-import React from 'react'
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, Link } from 'react-router'
 import { motion, AnimatePresence } from 'motion/react'
@@ -12,12 +11,15 @@ import {
 } from 'lucide-react'
 import { shopService } from '../services/shop.service'
 import { CardNutrishop } from '../components/card-nutrishop'
+import { useAuth } from '../context/AuthContext'
 
 // ─── Category label map ───────────────────────────────────────────────────────
 const CATEGORY_LABELS: Record<string, string> = {
   mpasi: 'MPASI / Makanan Bayi',
   snacks: 'Camilan Sehat',
   supplements: 'Suplemen',
+  alat: 'Alat',
+  paket: 'Paket',
   cooking: 'Bahan Masak',
 }
 
@@ -162,45 +164,57 @@ export default function ProductDetail() {
     id: number; category: string; image?: string
     title: string; description: string; price: number; stock: number
   }[]>([])
-  const [loading, setLoading] = useState(true)
+  const { isLoggedIn } = useAuth()
+  const [loading, setLoading] = useState(isLoggedIn)
   const [addingToCart, setAddingToCart] = useState(false)
+  const [cartError, setCartError] = useState<string | null>(null)
+  const [imgErrorId, setImgErrorId] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!id) return
+    if (!id || !isLoggedIn) return
     let cancelled = false
-    setLoading(true)
-    shopService.getProductById(Number(id))
-      .then(async (p) => {
+    const loadProduct = async () => {
+      try {
+        const p = await shopService.getProductById(Number(id))
         if (cancelled) return
         setProduct(p)
-        // fetch all products to get related by category
         const all = await shopService.getProducts()
-        if (!cancelled)
+        if (!cancelled) {
           setRelatedProducts(all.filter(x => x.category === p.category && x.id !== p.id))
-      })
-      .catch(() => { if (!cancelled) setProduct(null) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+        }
+      } catch {
+        if (!cancelled) setProduct(null)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void loadProduct()
     return () => { cancelled = true }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id])
+  }, [id, isLoggedIn])
 
   const formatPrice = (p: number) =>
     p.toLocaleString('id-ID')
 
   const handleAddToCart = async () => {
+    if (!isLoggedIn) {
+      navigate('/sign-in')
+      return
+    }
     if (!product) return
     setAddingToCart(true)
+    setCartError(null)
     try {
       await shopService.addToCart(product.id, 1)
       setCartAdded(true)
       setTimeout(() => setCartAdded(false), 2000)
-    } catch (err: any) {
+    } catch (err: unknown) {
       setCartAdded(false)
-      if (err.response?.status === 401) {
+      const status = (err as { response?: { status?: number; data?: { message?: string } } })?.response?.status
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      if (status === 401) {
         navigate('/sign-in')
       } else {
-        const msg = err.response?.data?.message ?? 'Gagal menambahkan ke keranjang.'
-        alert(msg)
+        setCartError(msg ?? 'Gagal menambahkan ke keranjang.')
       }
     } finally {
       setAddingToCart(false)
@@ -208,7 +222,11 @@ export default function ProductDetail() {
   }
 
   const handleBuyNow = () => {
-    if (!product) return
+    if (!isLoggedIn) {
+      navigate('/sign-in')
+      return
+    }
+    if (!product || product.stock === 0) return
     navigate('/checkout', {
       state: {
         mode: 'direct',
@@ -232,14 +250,7 @@ export default function ProductDetail() {
   })
 }
 
-  const [imgError, setImgError] = React.useState(false)
-
-  // Reset setiap ganti produk
-  useEffect(() => {
-    setImgError(false)
-  }, [id])
-
-  const hasValidImage = !imgError && !!product?.image && product.image.trim() !== ''
+  const hasValidImage = imgErrorId !== (id ?? null) && !!product?.image && product.image.trim() !== ''
 
   if (loading) {
     return (
@@ -247,6 +258,21 @@ export default function ProductDetail() {
         <div style={{ textAlign: 'center', color: '#78716C', fontFamily: 'var(--font-heading), sans-serif' }}>
           <div style={{ width: 40, height: 40, border: '3px solid #628141', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin 0.8s linear infinite', margin: '0 auto 16px' }} />
           <p style={{ margin: 0, fontWeight: 600 }}>Memuat produk...</p>
+        </div>
+      </div>
+    )
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <div style={{ minHeight: '70vh', background: '#FAFAF9', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <div style={{ textAlign: 'center', color: '#78716C', fontFamily: 'var(--font-heading), sans-serif', maxWidth: 420 }}>
+          <div style={{ fontSize: 44, marginBottom: 14 }}>🔒</div>
+          <p style={{ fontWeight: 700, fontSize: 18, color: '#1c1917', marginBottom: 8 }}>Masuk untuk Melihat Detail Produk</p>
+          <p style={{ fontSize: 13, marginBottom: 18 }}>Silakan masuk ke akun NutriGrow Anda untuk melihat detail dan memesan produk ini.</p>
+          <button onClick={() => navigate('/sign-in')} style={{ background: '#628141', color: 'white', border: 'none', borderRadius: 8, padding: '10px 24px', fontWeight: 600, cursor: 'pointer' }}>
+            Masuk ke NutriGrow
+          </button>
         </div>
       </div>
     )
@@ -406,7 +432,7 @@ export default function ProductDetail() {
                       display: 'block',
                     }}
                     onError={() => {
-                      setImgError(true)
+                      setImgErrorId(id ?? null)
                     }}
                   />
                 </div>
@@ -610,6 +636,12 @@ export default function ProductDetail() {
                     Beli Sekarang
                   </motion.button>
                 </div>
+
+                {cartError && (
+                  <p style={{ margin: '4px 0 0', fontSize: 13, fontWeight: 600, color: '#DC2626' }}>
+                    {cartError}
+                  </p>
+                )}
 
                 {/* Extra info chips */}
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>

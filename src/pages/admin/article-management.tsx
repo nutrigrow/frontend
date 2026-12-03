@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
 import { adminService, type Article } from "../../services/admin.service";
+import { buildImageUrl } from "../../services/shop.service";
 
 type ArticleCategory = "Kesehatan" | "Gizi" | "Resep" | "Tips" | "Gaya Hidup";
 type ArticleStatus = "Published" | "Draft" | "Diarsipkan";
@@ -410,7 +411,7 @@ function ArticleModal({ mode, initialData, onSave, onClose }: { mode: ModalMode;
       formData.append("gambar", coverFile);
     }
     
-    onSave(formData as any); 
+    onSave(formData); 
   }
 
   const handleBold = useCallback(() => { if (!textareaRef.current) return; wrapSelection(textareaRef.current, "**", "**", "teks tebal", (val) => setForm((f) => ({ ...f, content: val }))); }, []);
@@ -552,6 +553,71 @@ function DeleteModal({ title: articleTitle, onConfirm, onClose }: { title: strin
   );
 }
 
+const ArticleDateFilterModal = ({
+  filterDateFrom,
+  filterDateTo,
+  setFilterDateFrom,
+  setFilterDateTo,
+  onReset,
+  onApply,
+  onClose,
+}: {
+  filterDateFrom: string;
+  filterDateTo: string;
+  setFilterDateFrom: (v: string) => void;
+  setFilterDateTo: (v: string) => void;
+  onReset: () => void;
+  onApply: () => void;
+  onClose: () => void;
+}) => (
+  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
+    <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+      <div className="flex items-center justify-between p-5 border-b border-gray-100">
+        <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
+        <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
+      </div>
+      <div className="p-5 space-y-4">
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Terbit Dari</label>
+          <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+        </div>
+        <div>
+          <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Terbit Sampai</label>
+          <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+        </div>
+      </div>
+      <div className="flex gap-3 p-5 pt-0">
+        <button onClick={onReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
+        <button onClick={onApply} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
+      </div>
+    </div>
+  </div>
+);
+
+const ARTICLE_CAT_MAP_BACK: Record<string, ArticleCategory> = {
+  GIZI: "Gizi",
+  MPASI: "Resep",
+  STUNTING: "Tips",
+  KEHAMILAN: "Kesehatan",
+  MENYUSUI: "Kesehatan",
+};
+
+const mapBackendArticle = (a: Article): ArticleData => ({
+  id: `ART-${String(a.id).padStart(3, "0")}`,
+  rawId: a.id,
+  title: a.judul,
+  slug: a.slug,
+  category: (ARTICLE_CAT_MAP_BACK[a.kategori] || "Gizi") as ArticleCategory,
+  author: {
+    name: a.penulis || "Admin",
+  },
+  status: a.status === "PUBLISHED" ? "Published" : "Draft",
+  publishedDate: a.publishedAt ? formatDatetimeID(a.publishedAt) : undefined,
+  thumbnail: a.gambarUrl ? buildImageUrl(a.gambarUrl) : undefined,
+  content: a.konten,
+  views: 0,
+});
+
 export default function ArticleManagement() {
   const [articles, setArticles] = useState<ArticleData[]>([]);
   const [search, setSearch] = useState("");
@@ -572,36 +638,9 @@ export default function ArticleManagement() {
 
   const ITEMS_PER_PAGE = 10;
 
-  const mapBackendArticle = (a: Article): ArticleData => {
-    const categoryMapBack: Record<string, ArticleCategory> = {
-      GIZI: "Gizi",
-      MPASI: "Resep",
-      STUNTING: "Tips",
-      KEHAMILAN: "Kesehatan",
-      MENYUSUI: "Kesehatan",
-    };
-    
-    return {
-      id: `ART-${String(a.id).padStart(3, "0")}`,
-      rawId: a.id,
-      title: a.judul,
-      slug: a.slug,
-      category: (categoryMapBack[a.kategori] || "Gizi") as ArticleCategory,
-      author: {
-        name: a.penulis || "Admin",
-      },
-      status: a.status === "PUBLISHED" ? "Published" : "Draft",
-      publishedDate: a.publishedAt ? formatDatetimeID(a.publishedAt) : undefined,
-      thumbnail: a.gambarUrl ? (a.gambarUrl.startsWith("http") ? a.gambarUrl : `http://localhost:5000${a.gambarUrl}`) : undefined,
-      content: a.konten,
-      views: 0,
-    };
-  };
-
-  const fetchArticles = async () => {
-    setLoading(true);
+  const fetchArticles = useCallback(async () => {
     try {
-      const params: any = {
+      const params: Record<string, string | number | undefined> = {
         page: currentPage,
         limit: ITEMS_PER_PAGE,
         search: search.trim() || undefined,
@@ -642,15 +681,14 @@ export default function ArticleManagement() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, search, catFilter, statusFilter]);
 
   useEffect(() => {
-    fetchArticles();
-  }, [search, catFilter, statusFilter, sortBy, currentPage, filterDateFrom, filterDateTo]);
+    void Promise.resolve().then(() => fetchArticles());
+  }, [fetchArticles]);
 
   const filteredAndSorted = useMemo(() => {
     const result = [...articles];
-    // Apply local client-side sorting based on dropdown choice
     result.sort((a, b) => {
       switch (sortBy) {
         case "judul-az": return a.title.localeCompare(b.title, "id");
@@ -662,7 +700,7 @@ export default function ArticleManagement() {
     return result;
   }, [articles, sortBy]);
 
-  async function handleSave(formData: any) {
+  async function handleSave(formData: FormData) {
     try {
       if (modal.mode === "edit" && modal.data) {
         await adminService.updateArticle(modal.data.rawId, formData);
@@ -671,9 +709,10 @@ export default function ArticleManagement() {
         await adminService.createArticle(formData);
         toast.success("Artikel baru berhasil ditambahkan");
       }
-      fetchArticles();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menyimpan artikel");
+      await fetchArticles();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal menyimpan artikel");
     } finally {
       setModal({ open: false, mode: "add" });
     }
@@ -684,66 +723,37 @@ export default function ArticleManagement() {
     try {
       await adminService.deleteArticle(deleteTarget.rawId);
       toast.success("Artikel berhasil dihapus");
-      fetchArticles();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menghapus artikel");
+      await fetchArticles();
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || "Gagal menghapus artikel");
     } finally {
       setDeleteTarget(null);
     }
   }
 
-
-  function handleExport() { 
-    exportCSV(filteredAndSorted); 
-    toast.success("Export berhasil"); 
+  function handleExport() {
+    exportCSV(filteredAndSorted);
+    toast.success("Export berhasil");
   }
 
-  function applyFilter() { 
-    setShowFilterModal(false); 
-    toast.success("Filter diterapkan"); 
+  function applyFilter() {
+    setCurrentPage(1);
+    setShowFilterModal(false);
+    toast.success("Filter diterapkan");
   }
 
-  function resetFilter() { 
-    setFilterDateFrom(""); 
-    setFilterDateTo(""); 
-    setShowFilterModal(false); 
-    toast.success("Filter direset"); 
+  function resetFilter() {
+    setFilterDateFrom("");
+    setFilterDateTo("");
+    setCurrentPage(1);
+    setShowFilterModal(false);
+    toast.success("Filter direset");
   }
 
-
-
-  function goPage(p: number) { 
-    setCurrentPage(Math.max(1, Math.min(p, totalPages || 1))); 
+  function goPage(p: number) {
+    setCurrentPage(Math.max(1, Math.min(p, totalPages || 1)));
   }
-
-  useEffect(() => { 
-    setCurrentPage(1); 
-  }, [search, catFilter, statusFilter, sortBy, filterDateFrom, filterDateTo]);
-
-  const FilterModal = () => (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setShowFilterModal(false)}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-gray-100">
-          <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
-          <button onClick={() => setShowFilterModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
-        </div>
-        <div className="p-5 space-y-4">
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Terbit Dari</label>
-            <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-gray-700 mb-1.5">Tanggal Terbit Sampai</label>
-            <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-          </div>
-        </div>
-        <div className="flex gap-3 p-5 pt-0">
-          <button onClick={resetFilter} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
-          <button onClick={applyFilter} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <AdminLayout>
@@ -775,7 +785,7 @@ export default function ArticleManagement() {
               <input 
                 type="text" 
                 value={search} 
-                onChange={(e) => setSearch(e.target.value)} 
+                onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }} 
                 placeholder="Cari judul, penulis..." 
                 className="w-full bg-gray-50 border border-gray-200 rounded-lg py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59]" 
               />
@@ -783,7 +793,7 @@ export default function ArticleManagement() {
 
             <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)} className={selectCls}>
+                <select value={catFilter} onChange={(e) => { setCatFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Kategori</option>
                   <option>Kesehatan</option>
                   <option>Gizi</option>
@@ -794,7 +804,7 @@ export default function ArticleManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
+                <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Status</option>
                   <option>Published</option>
                   <option>Draft</option>
@@ -802,7 +812,7 @@ export default function ArticleManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className={selectCls}>
+                <select value={sortBy} onChange={(e) => { setSortBy(e.target.value as SortOption); setCurrentPage(1); }} className={selectCls}>
                   <option value="terbaru">Terbaru</option>
                   <option value="terlama">Terlama</option>
                   <option value="judul-az">Judul A-Z</option>
@@ -945,7 +955,17 @@ export default function ArticleManagement() {
           onClose={() => setDeleteTarget(null)} 
         />
       )}
-      {showFilterModal && <FilterModal />}
+      {showFilterModal && (
+        <ArticleDateFilterModal
+          filterDateFrom={filterDateFrom}
+          filterDateTo={filterDateTo}
+          setFilterDateFrom={setFilterDateFrom}
+          setFilterDateTo={setFilterDateTo}
+          onReset={resetFilter}
+          onApply={applyFilter}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
     </AdminLayout>
   );
 }

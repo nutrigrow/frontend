@@ -218,21 +218,26 @@ export default function PesananSaya() {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
 
+  const urlOrderId = id && !Number.isNaN(Number(id)) ? Number(id) : null;
+  const queryInfo = useMemo(() => {
+    const paymentState = searchParams.get('payment');
+    return paymentState ? (paymentQueryFeedback[paymentState] ?? null) : null;
+  }, [searchParams]);
+
   const [activeTab, setActiveTab] = useState<StatusFilter>('all');
   const [orders, setOrders] = useState<ShopOrder[]>([]);
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(id ? Number(id) : null);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(urlOrderId);
   const [loadingList, setLoadingList] = useState(true);
   const [loadingAction, setLoadingAction] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(queryInfo);
 
-  const selectedOrder = useMemo(
-    () => orders.find((order) => order.id === selectedOrderId) ?? null,
-    [orders, selectedOrderId],
-  );
+  const selectedOrder = useMemo(() => {
+    const targetId = urlOrderId ?? selectedOrderId;
+    return orders.find((order) => order.id === targetId) ?? null;
+  }, [orders, selectedOrderId, urlOrderId]);
 
   const fetchOrders = useCallback(async (initialSelection?: number | null) => {
-    setLoadingList(true);
     setErrorMessage(null);
 
     try {
@@ -258,22 +263,8 @@ export default function PesananSaya() {
   }, [activeTab]);
 
   useEffect(() => {
-    const paymentState = searchParams.get('payment');
-    if (paymentState && paymentQueryFeedback[paymentState]) {
-      setInfoMessage(paymentQueryFeedback[paymentState]);
-    }
-  }, [searchParams]);
-
-  useEffect(() => {
-    const initialId = id ? Number(id) : null;
-    if (initialId && !Number.isNaN(initialId)) {
-      setSelectedOrderId(initialId);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    void fetchOrders(id ? Number(id) : null);
-  }, [activeTab, fetchOrders, id]);
+    void Promise.resolve().then(() => fetchOrders(urlOrderId));
+  }, [fetchOrders, urlOrderId]);
 
   const handleSelectOrder = (order: ShopOrder) => {
     setSelectedOrderId(order.id);

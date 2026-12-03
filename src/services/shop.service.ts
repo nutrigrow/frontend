@@ -100,24 +100,19 @@ declare global {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 export const buildImageUrl = (gambarUrl: string | null | undefined): string => {
   if (!gambarUrl) return '';
-  if (gambarUrl.startsWith('http')) return gambarUrl;
+  if (gambarUrl.startsWith('http://') || gambarUrl.startsWith('https://') || gambarUrl.startsWith('data:')) {
+    return gambarUrl;
+  }
 
-  // Ambil base URL backend — WAJIB diset di .env
-  const base = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
   let path = gambarUrl.startsWith('/') ? gambarUrl : '/' + gambarUrl;
 
-  // Jika path belum ada prefix /public, tambahkan
   if (!path.startsWith('/public/') && path.startsWith('/uploads/')) {
     path = '/public' + path;
   }
 
-  // Guard: jika base kosong, kembalikan path absolute ke localhost:3000
-  if (!base) {
-    return `http://localhost:3000${path}`;
-  }
-
-  return `${base}${path}`;
+  return base ? `${base}${path}` : path;
 };
 
 export const KATEGORI_TO_FRONTEND: Record<string, string> = {
@@ -177,11 +172,16 @@ export const loadMidtransSnapScript = async (
 
     if (!sameSrc || !sameKey) {
       existing.remove();
-    } else if (existing.dataset.loaded === 'true') {
+    } else if (existing.dataset.loaded === 'true' && window.snap) {
       return;
-    } else {
+    } else if (!window.snap) {
       await waitForScriptToLoad(existing);
       existing.dataset.loaded = 'true';
+      if (!window.snap) {
+        throw new Error('Midtrans Snap gagal diinisialisasi');
+      }
+      return;
+    } else {
       return;
     }
   }
@@ -198,6 +198,9 @@ export const loadMidtransSnapScript = async (
 
   document.body.appendChild(script);
   await loaded;
+  if (!window.snap) {
+    throw new Error('Midtrans Snap gagal diinisialisasi');
+  }
 };
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -262,6 +265,28 @@ export const shopService = {
   }) => {
     const { data } = await apiClient.post('/api/addresses', payload);
     return data.data.address;
+  },
+
+  updateAddress: async (
+    id: number | string,
+    payload: {
+      namaPenerima?: string;
+      noTelepon?: string;
+      alamatLengkap?: string;
+      kelurahan?: string;
+      kecamatan?: string;
+      kota?: string;
+      kodePos?: string;
+      isUtama?: boolean;
+    },
+  ) => {
+    const { data } = await apiClient.put(`/api/addresses/${id}`, payload);
+    return data.data.address;
+  },
+
+  deleteAddress: async (id: number | string) => {
+    const { data } = await apiClient.delete(`/api/addresses/${id}`);
+    return data.data;
   },
 
   checkoutCart: async (payload: {

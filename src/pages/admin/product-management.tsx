@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 import {
   Search,
@@ -19,7 +19,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
-import { adminService, type Product } from "../../services/admin.service";
+import { adminService, type AdminQueryParams, type Product } from "../../services/admin.service";
 
 type ProductCategory = "Suplemen" | "Alat Kesehatan" | "Herbal" | "MPASI";
 type ProductStatus = "Tersedia" | "Habis" | "Stok Rendah";
@@ -167,7 +167,7 @@ function StatCard({ label, value, sub, icon, color }: { label: string; value: st
   );
 }
 
-function ProductModal({ mode, initialData, onSave, onClose }: { mode: ModalMode; initialData?: ProductData; onSave: (formData: any) => void; onClose: () => void }) {
+function ProductModal({ mode, initialData, onSave, onClose }: { mode: ModalMode; initialData?: ProductData; onSave: (formData: FormData) => void; onClose: () => void }) {
   const [form, setForm] = useState<FormDataState>({
     name: initialData?.name ?? "",
     category: initialData?.category ?? "Suplemen",
@@ -292,6 +292,100 @@ function DeleteModal({ name, onConfirm, onClose }: { name: string; onConfirm: ()
   );
 }
 
+function getProductErrorMessage(error: unknown, fallback: string): string {
+  const apiErr = error as { response?: { data?: { message?: string } } };
+  return apiErr.response?.data?.message || fallback;
+}
+
+function mapBackendProduct(p: Product): ProductData {
+  const mapCategoryName = (c: string): ProductCategory => {
+    switch (c) {
+      case "SUPLEMEN": return "Suplemen";
+      case "ALAT": return "Alat Kesehatan";
+      case "PAKET": return "Herbal";
+      case "MPASI": return "MPASI";
+      default: return "Suplemen";
+    }
+  };
+
+  const mapStatus = (stock: number): ProductStatus => {
+    if (stock <= 0) return "Habis";
+    if (stock <= 5) return "Stok Rendah";
+    return "Tersedia";
+  };
+
+  return {
+    id: `PRD-${String(p.id).padStart(3, "0")}`,
+    rawId: p.id,
+    name: p.namaProduk,
+    category: mapCategoryName(p.kategori),
+    stock: p.stok,
+    price: p.harga,
+    status: mapStatus(p.stok),
+    image: p.gambarUrl || undefined,
+    description: p.deskripsi || undefined,
+  };
+}
+
+function ProductFilterModal({
+  initialStockMin,
+  initialStockMax,
+  initialPriceMin,
+  initialPriceMax,
+  onApply,
+  onReset,
+  onClose,
+}: {
+  initialStockMin: string;
+  initialStockMax: string;
+  initialPriceMin: string;
+  initialPriceMax: string;
+  onApply: (filters: { stockMin: string; stockMax: string; priceMin: string; priceMax: string }) => void;
+  onReset: () => void;
+  onClose: () => void;
+}) {
+  const [localStockMin, setLocalStockMin] = useState(initialStockMin);
+  const [localStockMax, setLocalStockMax] = useState(initialStockMax);
+  const [localPriceMin, setLocalPriceMin] = useState(initialPriceMin);
+  const [localPriceMax, setLocalPriceMax] = useState(initialPriceMax);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between p-5 border-b border-gray-100">
+          <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Stok</label>
+            <div className="grid grid-cols-2 gap-3">
+              <input type="text" value={localStockMin} onChange={(e) => setLocalStockMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+              <input type="text" value={localStockMax} onChange={(e) => setLocalStockMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+            </div>
+          </div>
+          <div>
+            <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Harga (Rp)</label>
+            <div className="grid grid-cols-2 gap-3">
+              <input type="text" value={localPriceMin} onChange={(e) => setLocalPriceMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+              <input type="text" value={localPriceMax} onChange={(e) => setLocalPriceMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
+            </div>
+          </div>
+        </div>
+        <div className="flex gap-3 p-5 pt-0">
+          <button onClick={onReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
+          <button
+            onClick={() => onApply({ stockMin: localStockMin, stockMax: localStockMax, priceMin: localPriceMin, priceMax: localPriceMax })}
+            className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]"
+          >
+            Terapkan
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function ProductManagement() {
   const [products, setProducts] = useState<ProductData[]>([]);
   const [search, setSearch] = useState("");
@@ -315,42 +409,10 @@ export default function ProductManagement() {
 
   const ITEMS_PER_PAGE = 10;
 
-  const mapBackendProduct = (p: Product): ProductData => {
-    // Map backend categories
-    const mapCategoryName = (c: string): ProductCategory => {
-      switch (c) {
-        case "SUPLEMEN": return "Suplemen";
-        case "ALAT": return "Alat Kesehatan";
-        case "PAKET": return "Herbal";
-        case "MPASI": return "MPASI";
-        default: return "Suplemen";
-      }
-    };
-
-    // Map status strictly based on stock
-    const mapStatus = (stock: number): ProductStatus => {
-      if (stock <= 0) return "Habis";
-      if (stock <= 5) return "Stok Rendah";
-      return "Tersedia";
-    };
-
-    return {
-      id: `PRD-${String(p.id).padStart(3, "0")}`,
-      rawId: p.id,
-      name: p.namaProduk,
-      category: mapCategoryName(p.kategori),
-      stock: p.stok,
-      price: p.harga,
-      status: mapStatus(p.stok),
-      image: p.gambarUrl || undefined,
-      description: p.deskripsi || undefined,
-    };
-  };
-
-  const fetchProducts = async () => {
+  const fetchProducts = useCallback(async () => {
     setLoading(true);
     try {
-      const params: any = {
+      const params: AdminQueryParams = {
         page: currentPage,
         limit: ITEMS_PER_PAGE,
         search: search.trim() || undefined,
@@ -392,13 +454,13 @@ export default function ProductManagement() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, search, categoryFilter, sortBy, filterStockMin, filterStockMax, filterPriceMin, filterPriceMax, statusFilter]);
 
   useEffect(() => {
-    fetchProducts();
-  }, [search, categoryFilter, statusFilter, sortBy, currentPage, filterStockMin, filterStockMax, filterPriceMin, filterPriceMax]);
+    void Promise.resolve().then(() => fetchProducts());
+  }, [fetchProducts]);
 
-  async function handleSave(formData: any) {
+  async function handleSave(formData: FormData) {
     try {
       if (modal.mode === "edit" && modal.data) {
         await adminService.updateProduct(modal.data.rawId, formData);
@@ -408,8 +470,8 @@ export default function ProductManagement() {
         toast.success("Produk baru berhasil ditambahkan");
       }
       fetchProducts();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menyimpan produk");
+    } catch (error: unknown) {
+      toast.error(getProductErrorMessage(error, "Gagal menyimpan produk"));
     } finally {
       setModal({ open: false, mode: "add" });
     }
@@ -421,8 +483,8 @@ export default function ProductManagement() {
       await adminService.deleteProduct(deleteTarget.rawId);
       toast.success("Produk berhasil dinonaktifkan");
       fetchProducts();
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || "Gagal menghapus produk");
+    } catch (error: unknown) {
+      toast.error(getProductErrorMessage(error, "Gagal menghapus produk"));
     } finally {
       setDeleteTarget(null);
     }
@@ -437,70 +499,6 @@ export default function ProductManagement() {
   function goPage(p: number) {
     setCurrentPage(Math.max(1, Math.min(p, totalPages || 1)));
   }
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, categoryFilter, statusFilter, sortBy, filterStockMin, filterStockMax, filterPriceMin, filterPriceMax]);
-
-  const FilterModal = () => {
-    const [localStockMin, setLocalStockMin] = useState(filterStockMin);
-    const [localStockMax, setLocalStockMax] = useState(filterStockMax);
-    const [localPriceMin, setLocalPriceMin] = useState(filterPriceMin);
-    const [localPriceMax, setLocalPriceMax] = useState(filterPriceMax);
-
-    const handleApply = () => {
-      setFilterStockMin(localStockMin);
-      setFilterStockMax(localStockMax);
-      setFilterPriceMin(localPriceMin);
-      setFilterPriceMax(localPriceMax);
-      setShowFilterModal(false);
-      toast.success("Filter diterapkan");
-    };
-
-    const handleReset = () => {
-      setLocalStockMin("");
-      setLocalStockMax("");
-      setLocalPriceMin("");
-      setLocalPriceMax("");
-      setFilterStockMin("");
-      setFilterStockMax("");
-      setFilterPriceMin("");
-      setFilterPriceMax("");
-      setShowFilterModal(false);
-      toast.success("Filter direset");
-    };
-
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={() => setShowFilterModal(false)}>
-        <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between p-5 border-b border-gray-100">
-            <h3 className="font-bold text-gray-900">Filter Lanjutan</h3>
-            <button onClick={() => setShowFilterModal(false)} className="p-1.5 rounded-lg hover:bg-gray-100"><X size={18} /></button>
-          </div>
-          <div className="p-5 space-y-4">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Stok</label>
-              <div className="grid grid-cols-2 gap-3">
-                <input type="text" value={localStockMin} onChange={(e) => setLocalStockMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-                <input type="text" value={localStockMax} onChange={(e) => setLocalStockMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1.5 font-bold">Rentang Harga (Rp)</label>
-              <div className="grid grid-cols-2 gap-3">
-                <input type="text" value={localPriceMin} onChange={(e) => setLocalPriceMin(e.target.value)} placeholder="Min" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-                <input type="text" value={localPriceMax} onChange={(e) => setLocalPriceMax(e.target.value)} placeholder="Max" className="w-full border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-[#4a7c59]/30 focus:border-[#4a7c59] outline-none" />
-              </div>
-            </div>
-          </div>
-          <div className="flex gap-3 p-5 pt-0">
-            <button onClick={handleReset} className="flex-1 px-4 py-2.5 border border-gray-300 rounded-lg text-sm font-semibold text-gray-700 hover:bg-gray-50">Reset</button>
-            <button onClick={handleApply} className="flex-1 px-4 py-2.5 bg-[#4a7c59] text-white rounded-lg text-sm font-semibold hover:bg-[#3d6849]">Terapkan</button>
-          </div>
-        </div>
-      </div>
-    );
-  };
 
   return (
     <AdminLayout>
@@ -531,7 +529,7 @@ export default function ProductManagement() {
               <input 
                 type="text" 
                 value={search} 
-                onChange={(e) => setSearch(e.target.value)} 
+                onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }} 
                 placeholder="Cari nama produk..." 
                 className="w-full bg-gray-50 border border-gray-200 rounded-lg py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-[#4a7c59]/25 focus:border-[#4a7c59]" 
               />
@@ -539,7 +537,7 @@ export default function ProductManagement() {
 
             <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-2">
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className={selectCls}>
+                <select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Kategori</option>
                   <option>Suplemen</option>
                   <option>Alat Kesehatan</option>
@@ -549,7 +547,7 @@ export default function ProductManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectCls}>
+                <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }} className={selectCls}>
                   <option>Semua Status</option>
                   <option>Tersedia</option>
                   <option>Stok Rendah</option>
@@ -558,7 +556,7 @@ export default function ProductManagement() {
               </SelectWrapper>
 
               <SelectWrapper className="flex-1 w-full sm:w-auto">
-                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)} className={selectCls}>
+                <select value={sortBy} onChange={(e) => { setSortBy(e.target.value as SortOption); setCurrentPage(1); }} className={selectCls}>
                   <option value="nama-az">Nama A-Z</option>
                   <option value="harga-terendah">Harga Terendah</option>
                   <option value="harga-tertinggi">Harga Tertinggi</option>
@@ -689,7 +687,33 @@ export default function ProductManagement() {
 
       {modal.open && <ProductModal mode={modal.mode} initialData={modal.data} onSave={handleSave} onClose={() => setModal({ open: false, mode: "add" })} />}
       {deleteTarget && <DeleteModal name={deleteTarget.name} onConfirm={handleDelete} onClose={() => setDeleteTarget(null)} />}
-      {showFilterModal && <FilterModal />}
+      {showFilterModal && (
+        <ProductFilterModal
+          initialStockMin={filterStockMin}
+          initialStockMax={filterStockMax}
+          initialPriceMin={filterPriceMin}
+          initialPriceMax={filterPriceMax}
+          onApply={({ stockMin, stockMax, priceMin, priceMax }) => {
+            setFilterStockMin(stockMin);
+            setFilterStockMax(stockMax);
+            setFilterPriceMin(priceMin);
+            setFilterPriceMax(priceMax);
+            setCurrentPage(1);
+            setShowFilterModal(false);
+            toast.success("Filter diterapkan");
+          }}
+          onReset={() => {
+            setFilterStockMin("");
+            setFilterStockMax("");
+            setFilterPriceMin("");
+            setFilterPriceMax("");
+            setCurrentPage(1);
+            setShowFilterModal(false);
+            toast.success("Filter direset");
+          }}
+          onClose={() => setShowFilterModal(false)}
+        />
+      )}
     </AdminLayout>
   );
 }

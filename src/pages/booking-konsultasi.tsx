@@ -411,10 +411,11 @@ export default function BookingKonsultasi() {
     if (!spesialis || !selectedDate || !selectedTime) return
     setIsBooking(true)
     try {
-      const hours = parseInt(selectedTime.split(':')[0])
-      const minutes = parseInt(selectedTime.split(':')[1])
-      const jadwalSesi = new Date(selectedDate)
-      jadwalSesi.setHours(hours, minutes, 0, 0)
+      const y = selectedDate.getFullYear()
+      const m = String(selectedDate.getMonth() + 1).padStart(2, '0')
+      const d = String(selectedDate.getDate()).padStart(2, '0')
+      const [hh = '09', mm = '00'] = selectedTime.split(':')
+      const jadwalSesi = new Date(`${y}-${m}-${d}T${hh.padStart(2, '0')}:${mm.padStart(2, '0')}:00+07:00`)
 
       const result = await teleNutritionistService.bookConsultation({
         ahliGiziId: spesialis.id,
@@ -423,8 +424,16 @@ export default function BookingKonsultasi() {
       })
 
       if (result.snapToken) {
-        const clientKey = import.meta.env.VITE_MIDTRANS_CLIENT_KEY || 'Mid-client-GyD94WGg2nwb8eB1'
-        await loadMidtransSnapScript(clientKey, false) // assuming sandbox for now
+        const fallbackKey = (import.meta.env.VITE_MIDTRANS_CLIENT_KEY || '').trim()
+        const clientKey = (result.midtransClientKey || fallbackKey || '').trim()
+
+        if (!clientKey) {
+          alert('Konfigurasi Midtrans client key belum tersedia. Anda dapat melanjutkan pembayaran dari halaman Konsultasi Saya.')
+          navigate('/konsultasi-saya')
+          return
+        }
+
+        await loadMidtransSnapScript(clientKey, Boolean(result.midtransIsProduction))
 
         if (window.snap) {
           window.snap.pay(result.snapToken, {

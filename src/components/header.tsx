@@ -162,46 +162,44 @@ const Header = () => {
             ))}
           </nav>
 
-          {/* ── Desktop action icons + auth ── */}
-          <div className="hidden lg:flex items-center" style={{ gap: '16px' }}>
-
+          {/* ── Right actions: NotificationBell (mounted once) + desktop auth / mobile hamburger ── */}
+          <div className="flex items-center gap-2 lg:gap-4">
             {isLoggedIn && authUser?.role?.toUpperCase() === 'USER' && <NotificationBell />}
 
-            {/* Profile dropdown / Sign In */}
-            {isLoggedIn && user ? (
-              <div ref={profileRef} className="relative">
-                <button
-                  onClick={() => setProfileOpen(!profileOpen)}
-                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
-                >
-                  <Avatar user={user} size={36} />
-                </button>
-                {profileOpen && (
-                  <div
-                    className="absolute top-full right-0 bg-white rounded-xl overflow-hidden z-50 shadow-lg"
-                    style={{
-                      marginTop: '8px',
-                      minWidth: '160px',
-                      border: '1px solid var(--color-nutri-border-glow)',
-                    }}
+            {/* Desktop profile dropdown / Sign In */}
+            <div className="hidden lg:flex items-center" style={{ gap: '16px' }}>
+              {isLoggedIn && user ? (
+                <div ref={profileRef} className="relative">
+                  <button
+                    onClick={() => setProfileOpen(!profileOpen)}
+                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
                   >
-                    <DropdownItem href="/dashboard" onClick={() => setProfileOpen(false)}>Dashboard</DropdownItem>
-                    <DropdownItem href="/profile" onClick={() => setProfileOpen(false)}>My Profile</DropdownItem>
-                    <div style={{ height: '1px', background: 'var(--color-nutri-border)' }} />
-                    <DropdownItem href="#" onClick={() => { handleLogOut(); setProfileOpen(false) }}>
-                      <span style={{ color: '#ef4444' }}>Log Out</span>
-                    </DropdownItem>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <AuthBtn variant="signin" onClick={handleSignIn}>Sign In</AuthBtn>
-            )}
-          </div>
+                    <Avatar user={user} size={36} />
+                  </button>
+                  {profileOpen && (
+                    <div
+                      className="absolute top-full right-0 bg-white rounded-xl overflow-hidden z-50 shadow-lg"
+                      style={{
+                        marginTop: '8px',
+                        minWidth: '160px',
+                        border: '1px solid var(--color-nutri-border-glow)',
+                      }}
+                    >
+                      <DropdownItem href="/dashboard" onClick={() => setProfileOpen(false)}>Dashboard</DropdownItem>
+                      <DropdownItem href="/profile" onClick={() => setProfileOpen(false)}>My Profile</DropdownItem>
+                      <div style={{ height: '1px', background: 'var(--color-nutri-border)' }} />
+                      <DropdownItem href="#" onClick={() => { handleLogOut(); setProfileOpen(false) }}>
+                        <span style={{ color: '#ef4444' }}>Log Out</span>
+                      </DropdownItem>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <AuthBtn variant="signin" onClick={handleSignIn}>Sign In</AuthBtn>
+              )}
+            </div>
 
-          {/* ── Lonceng + Hamburger (mobile only) ── */}
-          <div className="lg:hidden flex items-center gap-2">
-            {isLoggedIn && authUser?.role?.toUpperCase() === 'USER' && <NotificationBell />}
+            {/* Hamburger (mobile only) */}
             <button
               className="lg:hidden flex items-center justify-center rounded-lg flex-shrink-0 transition-colors duration-150"
               style={{ width: '40px', height: '40px', background: 'var(--color-nutri-icon-bg)' }}
@@ -385,8 +383,16 @@ const MobileNavLink = ({ href, active, children, onClick }: { href: string; acti
   )
 }
 
+interface MobileFeaturesAccordionProps {
+  open: boolean
+  onToggle: () => void
+  items: { label: string; href: string }[]
+  active: boolean
+  onItemClick: () => void
+}
+
 // ─── MobileFeaturesAccordion ──────────────────────────────────────────────────
-const MobileFeaturesAccordion = ({ open, onToggle, items, active, onItemClick }: any) => {
+const MobileFeaturesAccordion = ({ open, onToggle, items, active, onItemClick }: MobileFeaturesAccordionProps) => {
   const [hovered, setHovered] = useState(false)
   const highlighted = open || hovered || active
   const location = useLocation()
@@ -409,7 +415,7 @@ const MobileFeaturesAccordion = ({ open, onToggle, items, active, onItemClick }:
       </button>
       {open && (
         <div style={{ paddingLeft: '24px' }}>
-          {items.map((item: any) => (
+          {items.map((item) => (
             <MobileNavLink key={item.label} href={item.href} active={location.pathname === item.href} onClick={onItemClick}>{item.label}</MobileNavLink>
           ))}
         </div>
@@ -431,8 +437,15 @@ const Avatar = ({ user, size = 36 }: { user: DisplayUser; size?: number }) => (
   </div>
 )
 
+interface AuthBtnProps {
+  variant: 'signin' | 'logout'
+  children: React.ReactNode
+  onClick: () => void
+  fullWidth?: boolean
+}
+
 // ─── AuthBtn ──────────────────────────────────────────────────────────────────
-const AuthBtn = ({ variant, children, onClick, fullWidth = false }: any) => {
+const AuthBtn = ({ variant, children, onClick, fullWidth = false }: AuthBtnProps) => {
   const isSignIn = variant === 'signin'
   return (
     <button

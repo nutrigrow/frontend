@@ -478,27 +478,45 @@ export default function TeleNutritionist() {
   const [totalCount, setTotalCount] = useState(0)
   const [loading, setLoading] = useState(true)
 
-  const fetchSpecialists = async () => {
-    setLoading(true)
-    try {
-      const result = await teleNutritionistService.getSpecialists({
-        search: searchQuery,
-        category: selectedCategory,
-        page: currentPage,
-      })
-      setSpecialists(result.specialists)
-      setTotalPages(result.pagination.totalPages)
-      setTotalCount(result.pagination.total)
-    } catch (error) {
-      console.error('Failed to fetch specialists:', error)
-    } finally {
-      setLoading(false)
-    }
-  }
+  const [debouncedSearch, setDebouncedSearch] = useState('')
 
   useEffect(() => {
-    fetchSpecialists()
-  }, [selectedCategory, searchQuery, currentPage])
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 250)
+    return () => clearTimeout(timer)
+  }, [searchQuery])
+
+  useEffect(() => {
+    let cancelled = false
+    const fetchSpecialists = async () => {
+      try {
+        const result = await teleNutritionistService.getSpecialists({
+          search: debouncedSearch,
+          category: selectedCategory,
+          page: currentPage,
+        })
+        if (cancelled) return
+        setSpecialists(result.specialists)
+        setTotalPages(result.pagination.totalPages)
+        setTotalCount(result.pagination.total)
+      } catch (error) {
+        console.error('Failed to fetch specialists:', error)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    }
+    void fetchSpecialists()
+    return () => { cancelled = true }
+  }, [selectedCategory, debouncedSearch, currentPage])
+
+  const handleCategorySelect = (cat: string) => {
+    setSelectedCategory(cat)
+    setCurrentPage(1)
+  }
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value)
+    setCurrentPage(1)
+  }
 
   const handleSpesialisClick = (id: number) => {
     navigate(`/detail-spesialis/${id}`)
@@ -508,10 +526,6 @@ export default function TeleNutritionist() {
     setCurrentPage(page)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [searchQuery, selectedCategory])
 
   return (
     <div
@@ -538,7 +552,7 @@ export default function TeleNutritionist() {
               {/* Row 1: Dropdown + Konsultasi icon */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <div style={{ flex: 1 }}>
-                  <CategoryDropdown selected={selectedCategory} onSelect={setSelectedCategory} />
+                  <CategoryDropdown selected={selectedCategory} onSelect={handleCategorySelect} />
                 </div>
                 <KonsultasiButton onClick={() => navigate('/konsultasi-saya')} />
               </div>
@@ -559,7 +573,7 @@ export default function TeleNutritionist() {
                   type='text'
                   placeholder='Cari spesialis, keahlian...'
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onChange={e => handleSearchChange(e.target.value)}
                   style={{
                     width: '100%',
                     padding: '10px 14px 10px 38px',
@@ -614,7 +628,7 @@ export default function TeleNutritionist() {
                   type='text'
                   placeholder='Cari nama, spesialisasi...'
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  onChange={e => handleSearchChange(e.target.value)}
                   style={{
                     width: '100%',
                     padding: '10px 14px 10px 38px',

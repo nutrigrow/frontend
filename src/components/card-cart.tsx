@@ -1,4 +1,5 @@
 import { Trash2 } from 'lucide-react'
+import ShopFallbackImg from '../assets/images/images-shop-1.webp'
 
 export interface CartItem {
   id: number
@@ -28,7 +29,7 @@ export const CardCart = ({
   onToggleCheck,
 }: CardCartProps) => {
   const formatPrice = (p: number) => p.toLocaleString('id-ID')
-  const fallback = 'https://via.placeholder.com/80x80?text=No+Image'
+  const fallback = ShopFallbackImg
   const imgSrc = image && image.trim() !== '' ? image : fallback
 
   return (
@@ -93,7 +94,8 @@ export const CardCart = ({
           alt={title}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
           onError={e => {
-            ;(e.currentTarget as HTMLImageElement).src = fallback
+            e.currentTarget.onerror = null
+            e.currentTarget.src = fallback
           }}
         />
       </div>
