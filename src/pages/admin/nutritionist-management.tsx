@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { AdminLayout } from "./admin-layout";
 import { adminService, type Nutritionist } from "../../services/admin.service";
+import { Link } from "react-router-dom";
 
 type Specialization = "Gizi Anak" | "Diet" | "Olahraga" | "Gizi Klinis" | "Gizi Ibu Hamil";
 type NutritionistStatus = "Tersedia" | "Tidak Tersedia";
@@ -683,12 +684,12 @@ export default function NutritionistManagement() {
                       </td>
                       <td className="px-6 py-3.5">
                         <div className="flex items-center justify-end gap-2">
-                          <button 
-                            onClick={() => setModal({ open: true, mode: "edit", data: nutri })} 
+                          <Link
+                            to={`/admin/nutritionists/${nutri.rawId}/edit`}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors text-xs font-semibold"
                           >
                             <Edit2 size={13} /> Edit
-                          </button>
+                          </Link>
 
                           <button 
                             onClick={() => setDeleteTarget(nutri)} 

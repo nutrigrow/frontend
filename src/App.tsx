@@ -45,6 +45,7 @@ const UserManagement = lazy(() => import('./pages/admin/user-management'));
 const ProductManagement = lazy(() => import('./pages/admin/product-management'));
 const NutritionistManagement = lazy(() => import('./pages/admin/nutritionist-management'));
 const ArticleManagement = lazy(() => import('./pages/admin/article-management'));
+const NutritionistEdit = lazy(() => import('./pages/admin/nutritionist-edit'));
 
 const RouteLoader = () => (
   <div className="min-h-[50vh] flex items-center justify-center">
@@ -130,6 +131,7 @@ function AppLayout() {
                 <Route path="/admin/users" element={animated(<AdminRoute><UserManagement /></AdminRoute>)} />
                 <Route path="/admin/products" element={animated(<AdminRoute><ProductManagement /></AdminRoute>)} />
                 <Route path="/admin/nutritionists" element={animated(<AdminRoute><NutritionistManagement /></AdminRoute>)} />
+                <Route path="/admin/nutritionists/:id/edit" element={animated(<AdminRoute><NutritionistEdit /></AdminRoute>)} />
                 <Route path="/admin/articles" element={animated(<AdminRoute><ArticleManagement /></AdminRoute>)} />
 
                 {/* ── Fallback ── */}
