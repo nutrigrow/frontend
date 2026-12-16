@@ -21,6 +21,8 @@ const OAuthCallback = lazy(() => import('./pages/auth/oauth-callback'));
 
 const Dashboard = lazy(() => import('./pages/dashboard'));
 const GrowthTracker = lazy(() => import('./pages/growth-tracker'));
+// Fix: menambah halaman baru Detail Pengukuran
+const DetailPengukuran = lazy(() => import('./pages/detail-pengukuran'));
 const HealthLog = lazy(() => import('./pages/health-log'));
 const Profile = lazy(() => import('./pages/profile'));
 
@@ -113,6 +115,8 @@ function AppLayout() {
                 {/* ── Protected ── */}
                 <Route path="/dashboard" element={animated(<ProtectedRoute><Dashboard /></ProtectedRoute>)} />
                 <Route path="/growth-tracker" element={animated(<ProtectedRoute><GrowthTracker /></ProtectedRoute>)} />
+                {/* Fix: alamat halaman detail untuk satu baris pengukuran */}
+                <Route path="/growth-tracker/:childId/pengukuran/:recordId" element={animated(<ProtectedRoute><DetailPengukuran /></ProtectedRoute>)} />
                 <Route path="/health-log" element={animated(<ProtectedRoute><HealthLog /></ProtectedRoute>)} />
                 <Route path="/profile" element={animated(<ProtectedRoute><Profile /></ProtectedRoute>)} />
                 <Route path="/cart" element={animated(<ProtectedRoute><Cart /></ProtectedRoute>)} />

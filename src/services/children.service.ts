@@ -181,6 +181,12 @@ export const childrenService = {
     return data.data as ApiPercentileItem[];
   },
 
+  // Fix: mengambil satu pengukuran berdasarkan id, hasilnya null kalau tidak ada
+  getGrowthRecord: async (childId: number, recordId: number): Promise<ApiPercentileItem | null> => {
+    const items = await childrenService.getPercentile(childId);
+    return items.find((item) => item.id === recordId) ?? null;
+  },
+
   getGrowthSummary: async (childId: number): Promise<ApiGrowthSummary> => {
     const { data } = await apiClient.get(`/api/children/${childId}/growth/summary`);
     return data.data as ApiGrowthSummary;

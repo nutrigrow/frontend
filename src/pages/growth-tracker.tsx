@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { useNavigate } from 'react-router-dom'
+// Fix: useLocation dipakai untuk membaca anak yang terakhir dibuka
+import { useLocation, useNavigate } from 'react-router-dom'
 import {
   ComposedChart,
   Area,
@@ -1115,10 +1116,12 @@ const SubChartsSection = ({
 
 // ─── Measurements Table ───────────────────────────────────────────────────────
 const MeasurementsTable = ({
-  data, isMobile, onEdit, onDelete,
+  data, isMobile, onDetail, onEdit, onDelete,
 }: {
   data: Measurement[]
   isMobile: boolean
+  // Fix: fungsi untuk membuka halaman detail
+  onDetail: (recordId: number) => void
   onEdit?: (index: number) => void
   onDelete?: (index: number) => void
 }) => (
@@ -1149,6 +1152,13 @@ const MeasurementsTable = ({
             {onEdit && (
               <td className="py-3 px-2 text-center">
                 <div className="flex items-center justify-center gap-1">
+                  {/* Fix: tombol Detail membuka halaman detail baris ini */}
+                  <button
+                    onClick={() => onDetail(row.id)}
+                    className="font-[Montserrat,sans-serif] font-bold text-xs text-[#628141] bg-white hover:bg-[rgba(98,129,65,0.1)] border border-[#c8dab8] rounded-full px-3 py-1 transition-colors cursor-pointer"
+                  >
+                    Detail
+                  </button>
                   <button
                     onClick={() => onEdit(i)}
                     title="Edit"
@@ -1182,10 +1192,11 @@ const MeasurementsTable = ({
 
 // ─── Measurements Full Modal ──────────────────────────────────────────────────
 const MeasurementsModal = ({
-  open, onClose, measurements, onEdit, onDelete,
+  open, onClose, measurements, onDetail, onEdit, onDelete,
 }: {
   open: boolean; onClose: () => void
   measurements: Measurement[]
+  onDetail: (recordId: number) => void
   onEdit: (index: number) => void
   onDelete: (index: number) => void
 }) => {
@@ -1207,7 +1218,7 @@ const MeasurementsModal = ({
           <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-lg hover:bg-slate-100 transition-colors border-none bg-transparent cursor-pointer flex-shrink-0 ml-4"><IconClose /></button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5">
-          <MeasurementsTable data={measurements} isMobile={false} onEdit={(i) => { onEdit(i); onClose() }} onDelete={onDelete} />
+          <MeasurementsTable data={measurements} isMobile={false} onDetail={onDetail} onEdit={(i) => { onEdit(i); onClose() }} onDelete={onDelete} />
         </div>
         <div className="flex items-center justify-between px-6 py-4 border-t border-slate-100 flex-shrink-0">
           <span className="font-[Montserrat,sans-serif] text-sm text-slate-400">{measurements.length} total catatan</span>
@@ -1220,10 +1231,11 @@ const MeasurementsModal = ({
 
 // ─── Section 5: Recent Measurements Table ────────────────────────────────────
 const RecentMeasurementsSection = ({
-  bp, measurements, onEdit, onDelete,
+  bp, measurements, onDetail, onEdit, onDelete,
 }: {
   bp: 'mobile' | 'tablet' | 'desktop'
   measurements: Measurement[]
+  onDetail: (recordId: number) => void
   onEdit: (index: number) => void
   onDelete: (index: number) => void
 }) => {
@@ -1240,9 +1252,9 @@ const RecentMeasurementsSection = ({
             Lihat Semua
           </button>
         </div>
-        <MeasurementsTable data={previewData} isMobile={isMobile} onEdit={onEdit} onDelete={onDelete} />
+        <MeasurementsTable data={previewData} isMobile={isMobile} onDetail={onDetail} onEdit={onEdit} onDelete={onDelete} />
       </div>
-      <MeasurementsModal open={modalOpen} onClose={() => setModalOpen(false)} measurements={measurements} onEdit={onEdit} onDelete={onDelete} />
+      <MeasurementsModal open={modalOpen} onClose={() => setModalOpen(false)} measurements={measurements} onDetail={onDetail} onEdit={onEdit} onDelete={onDelete} />
     </>
   )
 }
@@ -1375,6 +1387,9 @@ const GrowthTracker = () => {
   const bp = useBreakpoint()
   const { user } = useAuth()
   const navigate = useNavigate()
+  // Fix: saat kembali dari detail, anak yang tadi dipilih tetap terbuka
+  const location = useLocation()
+  const childIdAwal = (location.state as { childId?: number } | null)?.childId
 
   // ── Children state ──
   const [children, setChildren] = useState<{ id: number; namaDepan: string; namaAkhir: string | null; tanggalLahir: string; jenisKelamin: 'LAKI_LAKI' | 'PEREMPUAN' }[]>([])
@@ -1414,11 +1429,13 @@ const GrowthTracker = () => {
     childrenService.getAll()
       .then(data => {
         setChildren(data)
-        if (data.length > 0) setSelectedChildId(data[0].id)
+        // Fix: pilih anak dari halaman detail, kalau tidak ada pakai anak pertama
+        const terpilih = data.find(c => c.id === childIdAwal) ?? data[0]
+        if (terpilih) setSelectedChildId(terpilih.id)
       })
       .catch(() => {})
       .finally(() => setChildrenLoading(false))
-  }, [])
+  }, [childIdAwal])
 
   // ── Load charts when selected child changes ──
   useEffect(() => {
@@ -1476,6 +1493,11 @@ const GrowthTracker = () => {
     setHeightError(undefined); setWeightError(undefined); setDateError(undefined)
     setEditIndex(index); setSaveStatus('idle')
     setTimeout(() => window.scrollTo({ top: 0, behavior: 'smooth' }), 50)
+  }
+
+  // Fix: pindah ke halaman detail sesuai anak dan id pengukuran
+  const handleDetail = (recordId: number) => {
+    navigate(`/growth-tracker/${selectedChildId}/pengukuran/${recordId}`)
   }
 
   const handleDelete = async (index: number) => {
@@ -1711,7 +1733,7 @@ const GrowthTracker = () => {
                 />
                 <GrowthChartSection bp={bp} bmiData={bmiData} childName={childName} />
                 <SubChartsSection bp={bp} heightData={heightData} weightData={weightData} childName={childName} />
-                <RecentMeasurementsSection bp={bp} measurements={measurements} onEdit={handleEdit} onDelete={handleDelete} />
+                <RecentMeasurementsSection bp={bp} measurements={measurements} onDetail={handleDetail} onEdit={handleEdit} onDelete={handleDelete} />
               </>
             )}
           </>
